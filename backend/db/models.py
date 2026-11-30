@@ -190,11 +190,22 @@ class Adventure(Base):
 ENTITY_TYPES = ("deity", "site", "player", "organization", "skill", "spell")
 GEO_ENTITY_TYPES = ("site",)
 
-# What a player can be (one or none); names, orders, paragons are in frontend/js/lifecycle.js.
-ARCHETYPES = ("paladin", "artificer", "mariner",   # kratos
+# What a player can be (one or none); names, orders, patrons are in frontend/js/lifecycle.js.
+# Each has one patron (a Roman deity), so a deity's patrons are stored as these ids.
+ARCHETYPES = ("vanguard", "artificer", "mariner",  # kratos
               "wizard", "ranger", "merchant",             # logos
-              "enchanter", "druid", "bard",               # pathos
-              "vanguard", "templar", "cleric")            # ethos
+              "enchanter", "shaman", "bard",              # pathos
+              "paladin", "templar", "cleric")             # ethos
+
+# Where a skill sits in Mastery's tree: health at the root, then the archetypes' four orders.
+SKILL_BRANCHES = ("root", "kratos", "logos", "pathos", "ethos")
+
+# The Dungeon (services/dungeon.py): rooms are deities, plus Health (Mastery's root) with no deity.
+# A ladder drill's run is an encounter that ends at a depth (an index into ENCOUNTER_DEPTHS);
+# a tally drill's run is done, with an optional amount.
+HEALTH_ROOM = "health"
+DRILL_KINDS = ("ladder", "tally")
+ENCOUNTER_DEPTHS = ("balked", "repelled", "sparked", "kindled", "bound", "allied")
 
 # What a deity looks like in the Pantheon (unset: a plain magic circle); models in frontend cabinet/deities.js.
 DEITY_FORMS = ("music", "dance", "family", "career", "games")
@@ -219,8 +230,8 @@ STEWARD_ROLES = ("archon", "herald", "commissioner")
 STEWARD_TYPES = ("player", "organization")
 # What players can be linked to; shared links are their resonance with an adventure.
 AFFINITY_TYPES = ("deity", "site", "organization", "skill")
-# Never linked to anything. A spell's skills are those of the sealed plays that name it
-# (queries.spell_skills).
+# Never linked to anything. A spell's skills are the ones set on it by hand (`details.skills`, in
+# Mastery) and those of the sealed plays that name it (queries.spell_skills).
 UNLINKABLE_TYPES = ("spell",)
 ADVERSARY_TYPES = ("player", "organization")
 
@@ -436,6 +447,47 @@ class DepositLink(Base):
     why: Mapped[str | None] = mapped_column(Text)
     title: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class Drill(Base):
+    """A repeatable action in a Dungeon room (services/dungeon.py)."""
+
+    __tablename__ = "drills"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    room: Mapped[str] = mapped_column(String(40), index=True)  # a deity's id, or HEALTH_ROOM
+    name: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(8))  # DRILL_KINDS
+    unit: Mapped[str | None] = mapped_column(String(20))  # a tally's amount: minutes, reps...
+    skills: Mapped[list[str]] = mapped_column(JSON, default=list)  # ids of skill entities it trains
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class Run(Base):
+    """One time a drill was done; a ladder drill's is an encounter, and its depth can be advanced later."""
+
+    __tablename__ = "runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    drill_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("drills.id", ondelete="CASCADE"), index=True)
+    at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)  # when it happened
+    depth: Mapped[int | None] = mapped_column(Integer)  # ladder: index into ENCOUNTER_DEPTHS
+    amount: Mapped[float | None] = mapped_column(Float)  # tally: in the drill's unit
+    note: Mapped[str | None] = mapped_column(Text)
+    player_id: Mapped[str | None] = mapped_column(String(40))  # the person met: a player entity
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class RunStep(Base):
+    """An encounter's depth changing (like the party log)."""
+
+    __tablename__ = "run_steps"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
+    at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    from_depth: Mapped[int | None] = mapped_column(Integer)
+    to_depth: Mapped[int] = mapped_column(Integer)
 
 
 class AppState(Base):

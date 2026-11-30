@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 import { html } from '../../html.js';
 import { useWorkspaceStore } from '../../store.js';
-import { PHASE_STAGES, SEEKING_PHASES } from '../../lifecycle.js';
+import { ARCHETYPES, PHASE_STAGES, SEEKING_PHASES } from '../../lifecycle.js';
 import { DEITY_FORMS, FAVOR_STATES, factorOf, favorOf, favorState, signed } from '../../lib/favor.js';
 import { entityColor } from '../../lib/lens.js';
 import { Cabinet } from '../Cabinet.js';
 import { Factor } from '../Factor.js';
+import { FAVOR_WINDOW_DAYS } from '../../lib/dungeon.js';
 
 /** @type {import('../Cabinet.js').CabinetStyle} */
 const LOOK = { shape: 'arch', sealColor: '#c86bf0', seed: 'pantheon', points: 9 };
@@ -14,6 +15,7 @@ const FORMS = /** @type {DeityForm[]} */ (Object.keys(DEITY_FORMS));
 /** Their places are fixed: by form, then the formless by name. @param {Entity} d */
 const place = (d) => (d.details.form ? FORMS.indexOf(d.details.form) : FORMS.length);
 const MAX_DEMAND = 99;
+const PATRONS = /** @type {Archetype[]} */ (Object.keys(ARCHETYPES));
 
 /** One adventure and how much it gives. @param {{ a: AdventureRecord, deity: Entity, note: string, color: string }} props */
 function Offering({ a, deity, note, color }) {
@@ -32,15 +34,16 @@ function DeitySheet({ deity }) {
     const selectEntity = useWorkspaceStore((s) => s.selectEntity);
     const showPanel = useWorkspaceStore((s) => s.showPanel);
     const [error, setError] = useState(/** @type {string | null} */ (null));
-    const f = favorOf(deity, adventures), state = FAVOR_STATES[f.state];
+    const dungeon = useWorkspaceStore((s) => s.dungeon);
+    const f = favorOf(deity, adventures, dungeon), state = FAVOR_STATES[f.state];
     const linked = adventures.filter((a) => factorOf(a, deity.id)).sort((x, y) => factorOf(y, deity.id) - factorOf(x, deity.id));
     const unsealed = linked.filter((a) => a.phase === 'completed' && !a.enshrining?.sealed_at);
     const seeking = linked.filter((a) => SEEKING_PHASES.includes(a.phase));
     const demand = async (/** @type {number} */ n) => setError(await updateEntity(deity.id, { details: { demand: Math.max(0, Math.min(MAX_DEMAND, n)) } }));
     /** What favor it would leave. @param {AdventureRecord} a */
-    const after = (a) => { const n = f.favor + factorOf(a, deity.id); return `⟶ ${signed(n)} ${FAVOR_STATES[favorState(n)].label.toLowerCase()}`; };
+    const after = (a) => { const n = Math.round((f.favor + factorOf(a, deity.id)) * 100) / 100; return `⟶ ${signed(n)} ${FAVOR_STATES[favorState(n)].label.toLowerCase()}`; };
     /** @param {AdventureRecord} a */
-    const tint = (a) => FAVOR_STATES[favorState(f.favor + factorOf(a, deity.id))].color;
+    const tint = (a) => FAVOR_STATES[favorState(Math.round((f.favor + factorOf(a, deity.id)) * 100) / 100)].color;
 
     return html`
         <section className="nec-pane" style=${{ '--c': state.color }}>
@@ -49,7 +52,7 @@ function DeitySheet({ deity }) {
             ${deity.description && html`<p className="cpx-bio">${deity.description}</p>`}
             <div className="pan-favor"><b>${signed(f.favor)}</b><span>${state.label}<small>${state.range}</small></span></div>
             <div className="pan-sum">
-                <div><small>Supply</small><b>${f.supply}</b></div><i>−</i>
+                <div title=${f.practice ? `${Math.round((f.supply - f.practice) * 100) / 100} from sealed artifacts, ${f.practice} from the Dungeon’s last ${FAVOR_WINDOW_DAYS} days` : 'From sealed artifacts'}><small>Supply</small><b>${f.supply}</b>${f.practice > 0 && html`<small className="pan-practice">⛬ ${f.practice} practice</small>`}</div><i>−</i>
                 <div><small>Demand</small><span className="pan-step">
                     <button type="button" aria-label="Less demand" disabled=${f.demand <= 0} onClick=${() => demand(f.demand - 1)}>−</button>
                     <b>${f.demand}</b>
@@ -61,6 +64,16 @@ function DeitySheet({ deity }) {
                     <option value="">Magic circle</option>
                     ${FORMS.map((k) => html`<option key=${k} value=${k}>${DEITY_FORMS[k]}</option>`)}
                 </select></label>
+            <div className="ae-field">
+                <span className="ae-label">Patrons <em className="cx-hint">who watch over it</em></span>
+                <div className="cx-attrs">
+                    ${PATRONS.map((id) => {
+                        const has = deity.details.patrons ?? [], on = has.includes(id), a = ARCHETYPES[id];
+                        return html`<button key=${id} className=${`cls-layer ${on ? 'on' : ''}`} aria-pressed=${on} title=${`${a.patron}: patron of the ${a.label}`}
+                            onClick=${async () => setError(await updateEntity(deity.id, { details: { patrons: on ? has.filter((x) => x !== id) : [...has, id] } }))}>${a.glyph} ${a.patron}</button>`;
+                    })}
+                </div>
+            </div>
             ${error && html`<div className="nc-error" role="alert">${error}</div>`}
         </section>
         ${unsealed.length > 0 && html`
@@ -86,10 +99,11 @@ function DeitySheet({ deity }) {
 export function PantheonPanel() {
     const entities = useWorkspaceStore((s) => s.entities);
     const adventures = useWorkspaceStore((s) => s.adventures);
+    const dungeon = useWorkspaceStore((s) => s.dungeon);
     const [picked, setPicked] = useState(/** @type {string | null} */ (null));
     const deities = useMemo(() => entities.filter((e) => e.type === 'deity')
-        .map((deity) => ({ deity, ...favorOf(deity, adventures) }))
-        .sort((x, y) => place(x.deity) - place(y.deity) || x.deity.name.localeCompare(y.deity.name)), [entities, adventures]);
+        .map((deity) => ({ deity, ...favorOf(deity, adventures, dungeon) }))
+        .sort((x, y) => place(x.deity) - place(y.deity) || x.deity.name.localeCompare(y.deity.name)), [entities, adventures, dungeon]);
     const groups = useMemo(() => [{
         items: deities.map(({ deity: d, favor, state, supply }) => ({
             id: d.id, label: d.name, sub: html`<span style=${{ color: FAVOR_STATES[state].color }}>${FAVOR_STATES[state].label} ${signed(favor)}</span>`,

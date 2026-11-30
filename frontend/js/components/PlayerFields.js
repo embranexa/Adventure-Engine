@@ -24,7 +24,7 @@ export function Warmth({ value, onChange }) {
 export function ArchetypeBadge({ id, aspect }) {
     if (!id) return html`<span className="pl-arch none">No archetype</span>`;
     const a = ARCHETYPES[id], f = facing(id, aspect), dark = aspect === 'exploitative';
-    return html`<span className="pl-arch" style=${{ '--g': dark ? ASPECTS.exploitative.color : ORDERS[a.order].color }} title=${`${ORDERS[a.order].label} · ${a.paragon} · ${f.operator}`}>${dark ? html`<i className="pl-rev">${a.glyph}</i>` : a.glyph} ${f.label} <small>${f.verb}</small></span>`;
+    return html`<span className="pl-arch" style=${{ '--g': dark ? ASPECTS.exploitative.color : ORDERS[a.order].color }} title=${`${ORDERS[a.order].label} · ${a.patron} · ${f.operator}`}>${dark ? html`<i className="pl-rev">${a.glyph}</i>` : a.glyph} ${f.label} <small>${f.verb}</small></span>`;
 }
 
 /**
@@ -58,7 +58,7 @@ export function PlayerFields({ player, save, onError }) {
                     <button key=${k} type="button" className=${`cls-layer ${d.aspect === k ? 'on' : ''}`} aria-pressed=${d.aspect === k} title=${`${facing(/** @type {Archetype} */ (d.archetype), k).label}: ${ASPECTS[k].hint}`}
                         onClick=${() => save({ details: { aspect: d.aspect === k ? null : k } })}>${ASPECTS[k].label}</button>`)}</div>
             </div>`}
-        ${arch && html`<span className="ae-hint">${arch.glyph} ${arch.paragon} · works ${arch.medium.toLowerCase()} · ${arch.attributes.map((x) => ATTRIBUTES[x].label).join(', ')}</span>`}
+        ${arch && html`<span className="ae-hint">${arch.glyph} ${arch.patron} · works ${arch.medium.toLowerCase()} · ${arch.attributes.map((x) => ATTRIBUTES[x].label).join(', ')}</span>`}
         <${Field} label="Tags" placeholder="comma, separated" value=${(d.tags ?? []).join(', ')}
             onCommit=${(/** @type {string} */ v) => save({ details: { tags: v.split(',').map((t) => t.trim()).filter(Boolean) } })} />
         <div className="ol">

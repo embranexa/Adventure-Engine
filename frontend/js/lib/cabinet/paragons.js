@@ -44,7 +44,7 @@ const rod = (K, g, x, z, y0, y1, r, mat) => K.cyl(r, r, y1 - y0, mat, g, x, (y0 
 
 /** Each: poses, and what it carries. `c`: { K, g, h (hands), body, trim, lit } ; may return a frame(t). */
 const MAKE = {
-    vanguard: [{ left: 'out', right: 'up', broad: 0.1 }, ({ K, g, h, trim, lit }) => {
+    paladin: [{ left: 'out', right: 'up', broad: 0.1 }, ({ K, g, h, trim, lit }) => {
         for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU; const s = K.mesh(new THREE.ConeGeometry(0.9, 4.4, 5), trim, g, Math.cos(a) * 4.8, 87, Math.sin(a) * 4.8); s.rotation.z = -Math.cos(a) * 0.3; }
         K.ring(4.8, 0.7, trim, g, 0, 85);
         const bolt = plate(K, [[-1, 15], [5, 15], [2, 4], [6, 4], [-3, -16], [-0.5, -2], [-5, -2]], 1.4, lit(), g, h.right.x, h.right.y + 4, h.right.z);
@@ -53,14 +53,19 @@ const MAKE = {
         return (t) => { bolt.material.emissiveIntensity = 1.1 + 0.5 * Math.sin(t / 130) * Math.sin(t / 410); };
     }],
     bard: [{ left: 'out', right: 'chest' }, ({ K, g, h, trim, lit }) => {
-        const sun = new THREE.Group(); sun.position.set(0, 81, -6); g.add(sun);
-        K.ring(10, 0.5, trim, sun, 0, 0, 0, false);
-        for (let i = 0; i < 16; i++) { const a = (i / 16) * TAU, l = i % 2 ? 4 : 6.5, r = K.mesh(new THREE.ConeGeometry(0.8, l, 4), lit(), sun, Math.cos(a) * (11 + l / 2), Math.sin(a) * (11 + l / 2)); r.rotation.z = a - Math.PI / 2; }
-        const [x, y, z] = [h.left.x, h.left.y + 4, h.left.z + 1];
-        for (const s of [-1, 1]) K.tube([V(x + s * 1.5, y - 9, z), V(x + s * 7, y - 4, z), V(x + s * 5, y + 4, z), V(x + s * 7.5, y + 11, z)], 0.9, trim, g, 30);
-        rod(K, g, x, z, y + 6.6, y + 7.8, 0.1, trim); const bar = K.cyl(0.7, 0.7, 14, trim, g, x, y + 8, z); bar.rotation.z = Math.PI / 2;
-        for (let i = -2; i <= 2; i++) rod(K, g, x + i * 1.7, z, y - 8, y + 8, 0.2, lit());
-        return (t) => { sun.rotation.z = t / 9000; };
+        // Bacchus: the thyrsus, a staff crowned with a pinecone and wound with ivy
+        const x = h.left.x, z = h.left.z; rod(K, g, x, z, 15, 90, 0.8, trim);
+        const cone = K.lathe([[0, 0], [2.6, 1.5], [3, 4.5], [2.2, 7.5], [0, 9.5]], lit(), g); cone.position.set(x, 89, z);
+        const ivy = []; for (let i = 0; i <= 40; i++) { const u = i / 40; ivy.push(V(x + Math.cos(u * TAU * 4) * 1.5, 30 + u * 56, z + Math.sin(u * TAU * 4) * 1.5)); }
+        K.tube(ivy, 0.35, trim, g, 120);
+        // the mask, held at the chest
+        const mask = K.mesh(new THREE.SphereGeometry(5, 20, 12, 0, TAU, 0, Math.PI / 2), trim, g, h.right.x, h.right.y + 4, h.right.z + 1.5);
+        mask.rotation.x = Math.PI / 2; mask.scale.set(1, 0.6, 1.25);
+        for (const s of [-1, 1]) K.ball(0.9, lit(), g, h.right.x + s * 1.8, h.right.y + 5.4, h.right.z + 4.6);
+        // a crown of ivy and grapes
+        for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; K.ball(i % 2 ? 1.2 : 1, i % 2 ? lit() : trim, g, Math.cos(a) * 4.8, 85.4, Math.sin(a) * 4.8 - 0.4); }
+        for (const [dx, dy] of [[0, 0], [1.4, -1], [-1.2, -1], [0.2, -2.2]]) K.ball(1, lit(), g, 5.4 + dx, 83 + dy, 1);
+        return (t) => { cone.rotation.y = t / 2000; };
     }],
     enchanter: [{ left: 'down', right: 'chest' }, ({ K, g, h, body, trim, lit }) => {
         for (let i = 0; i < 11; i++) { const a = 0.2 + (i / 10) * (Math.PI - 0.4), x = Math.cos(a), y = Math.sin(a); K.tube([V(x * 3, 46, -9), V(x * 17, 46 + y * 24, -11), V(x * 25, 47 + y * 43, -8)], 1.7 - Math.abs(i - 5) * 0.08, body, g, 22); K.ball(1.5, trim, g, x * 25.2, 47.4 + y * 43.4, -7.6); }
@@ -68,7 +73,7 @@ const MAKE = {
         for (let i = 0; i < 3; i++) K.ball(1.3, lit(), g, h.left.x - 1 + i * 1.6, h.left.y - 4 + (i % 2) * 1.4, h.left.z + 1);
         return (t) => heart.scale.setScalar(1 + 0.08 * Math.max(0, Math.sin(t / 260)));
     }],
-    paladin: [{ left: 'out', right: 'out', broad: 0.28 }, ({ K, g, h, body, trim, lit }) => {
+    vanguard: [{ left: 'out', right: 'out', broad: 0.28 }, ({ K, g, h, body, trim, lit }) => {
         K.mesh(new THREE.SphereGeometry(6.2, 24, 14, 0, TAU, 0, 1.75), trim, g, 0, 81, 0);
         plate(K, [[-7, -1], [-8, 8], [-3, 12], [4, 11], [7, 5], [5, 4], [0, 7], [-4, 5], [-5, -1]], 1.4, lit(), g, 0, 85, 0).rotation.y = Math.PI / 2;
         rod(K, g, h.right.x, h.right.z, 16, 92, 0.8, trim); const tip = K.gem(3, lit(), g, h.right.x, 95, h.right.z, 2.2); tip.scale.z = 0.4;
@@ -97,16 +102,19 @@ const MAKE = {
         K.tube([V(-3, 76, 4), V(-2, 70, 6.4), V(0, 65, 7), V(2, 70, 6.4), V(3, 76, 4)], 1.3, body, g, 24);   // a beard
         return (t) => { wheel.rotation.z = -t / 1800; };
     }],
-    cleric: [{ left: 'out', right: 'out' }, ({ K, g, body, trim, lit }) => {
-        const fan = new THREE.Group(); fan.position.set(0, 48, -9); g.add(fan);
-        for (let i = 0; i < 13; i++) {
-            const a = 0.12 + (i / 12) * (Math.PI - 0.24), x = Math.cos(a), y = Math.sin(a), l = i % 2 ? 37 : 43;
-            K.tube([V(x * 4, y * 4), V(x * l * 0.6, y * l * 0.6, -1), V(x * l, y * l, 1)], 0.5, body, fan, 14);
-            const eye = K.mesh(new THREE.CircleGeometry(2.9, 20), trim, fan, x * l, y * l, 1.4); eye.scale.y = 1.3; eye.rotation.z = a - Math.PI / 2;
-            K.mesh(new THREE.CircleGeometry(1.5, 16), lit(), fan, x * l, y * l, 1.7);
-        }
+    cleric: [{ left: 'out', right: 'out' }, ({ K, g, h, trim, lit }) => {
+        // Concordia: the cornucopia, spilling light, and the dish of offering
+        const [x, y, z] = [h.left.x, h.left.y, h.left.z];
+        for (let i = 0; i < 16; i++) { const u = i / 15; K.ball(0.5 + u * 3.6, trim, g, x + 5 * Math.cos(u * Math.PI) - 1, y - 11 + u * 19, z + 1); }
+        K.ring(4.2, 0.5, lit(), g, x - 6, y + 8.4, z + 1);
+        for (const [dx, dz] of [[0, 0], [1.8, 1.2], [-1.6, 1], [0.4, -1.6]]) K.ball(1.3, lit(), g, x - 6 + dx, y + 9.6, z + 1 + dz);
+        const dish = K.lathe([[0, 0], [4.5, 0.6], [5.4, 1.8]], trim, g); dish.position.set(h.right.x, h.right.y + 1.5, h.right.z);
+        K.ball(1.4, lit(), g, h.right.x, h.right.y + 2.6, h.right.z);
+        // behind: two rings, linked, turning
+        const pair = new THREE.Group(); pair.position.set(0, 60, -10); g.add(pair);
+        K.ring(13, 0.7, trim, pair, -7, 0, 0, false); K.ring(13, 0.7, lit(), pair, 7, 0, 0, false).rotation.y = 1.1;
         K.ring(5, 0.8, trim, g, 0, 85); K.gem(1.8, lit(), g, 0, 87.5, 4.6);
-        return (t) => { fan.rotation.x = Math.sin(t / 1900) * 0.05; };
+        return (t) => { pair.rotation.z = t / 6000; };
     }],
     merchant: [{ left: 'out', right: 'out' }, ({ K, g, h, trim, lit }) => {
         K.mesh(new THREE.SphereGeometry(6, 24, 10, 0, TAU, 0, 1.4), trim, g, 0, 82, 0); K.ring(7, 0.9, trim, g, 0, 82.4);
@@ -138,26 +146,29 @@ const MAKE = {
         const beak = K.mesh(new THREE.ConeGeometry(0.6, 1.6, 5), trim, g, x, y + 10.6, z + 4.2); beak.rotation.x = Math.PI;
         return (t) => { orb.material.emissiveIntensity = 1 + 0.4 * Math.sin(t / 800); };
     }],
-    druid: [{ left: 'chest', right: 'chest', veil: true }, ({ K, g, h, trim, lit, glowOf }) => {
+    shaman: [{ left: 'chest', right: 'chest', veil: true }, ({ K, g, h, trim, lit, glowOf }) => {
+        // Apollo: the healing bowl, its steam rising, and a laurel on the veil
         const bowl = K.lathe([[0, 0], [2.4, 0.4], [6.4, 4], [7.4, 7], [6.8, 7.2], [5.4, 4.8], [0, 3.6]], trim, g); bowl.position.set(0, h.left.y - 1, 15);
-        const flames = [[0, 0, 9], [-2.4, 0.5, 6], [2.4, -0.4, 6.6]].map(([x, z, l]) => K.mesh(new THREE.ConeGeometry(1.9, l, 10), lit(), g, x, h.left.y + 5 + l / 2, 15 + z));
+        const wisps = [0, 1, 2].map((i) => K.ball(1.3, lit(), g, (i - 1) * 2.4, h.left.y + 8, 15));
         K.mesh(new THREE.PlaneGeometry(38, 38), K.light(K.tex.haze, glowOf, 0.5), g, 0, h.left.y + 10, 16);
+        for (let i = 0; i < 16; i++) { const a = (i / 16) * TAU, leaf = K.mesh(new THREE.SphereGeometry(1, 8, 6), trim, g, Math.cos(a) * 5.2, 85.2, Math.sin(a) * 5.2 - 1); leaf.scale.set(0.7, 0.5, 2); leaf.rotation.y = -a; }
         K.ring(12, 0.5, lit(), g, 0, 84, -5, false); K.ring(13.6, 0.3, trim, g, 0, 84, -5, false);
-        return (t) => flames.forEach((f, i) => { f.scale.y = 1 + Math.sin(t / 110 + i * 2) * 0.14; });
+        return (t) => wisps.forEach((w, i) => { const u = (t / 1600 + i / 3) % 1; w.position.y = h.left.y + 7 + u * 16; w.position.x = (i - 1) * 2.4 + Math.sin(t / 300 + i * 2) * 1.2; w.scale.setScalar(1 - u * 0.7); });
     }],
     templar: [{ left: 'up', right: 'out', broad: 0.06 }, ({ K, g, h, body, trim, lit }) => {
         for (const s of [-1, 1]) { rod(K, g, s * 15, -10, 14, 84, 1.5, body); K.gem(2.6, lit(), g, s * 15, 88, -10); }
         plate(K, [[-15, 0], [15, 0], [15, 30], [8, 34], [0, 42], [-8, 34], [-15, 30]], 1.6, K.M.steel, g, 0, 46, -11);
-        const x = h.right.x, z = h.right.z; rod(K, g, x, z, 15, 80, 0.8, trim); K.tube([V(x - 4.6, 96, z), V(x - 4.4, 84, z), V(x, 79, z), V(x + 4.4, 84, z), V(x + 4.6, 96, z)], 0.9, trim, g, 30); for (const s of [-1, 1]) K.mesh(new THREE.ConeGeometry(1.3, 4, 6), lit(), g, x + s * 4.6, 97.6, z);
-        // the scales, held up
-        const scales = new THREE.Group(); scales.position.set(h.left.x, h.left.y + 1, h.left.z + 2); g.add(scales);
-        K.cyl(0.6, 0.6, 24, trim, scales).rotation.z = Math.PI / 2; K.gem(1.8, lit(), scales, 0, 1.6, 0, 1.4);
-        for (const s of [-1, 1]) { for (const d of [-3.4, 3.4]) K.tube([V(s * 11.6, 0), V(s * 11.6 + d, -11)], 0.22, trim, scales, 4); const pan = K.lathe([[0, 0], [3, 0.4], [4.6, 2]], trim, scales); pan.position.set(s * 11.6, -13, 0); K.cyl(2, 2, 1.4, lit(), scales, s * 11.6, -11.6, 0); }
+        // Fides: the key
+        const x = h.right.x, z = h.right.z; rod(K, g, x, z, 18, 86, 0.8, trim); K.ring(4, 0.9, trim, g, x, 90, z, false); K.ring(1.6, 0.5, lit(), g, x, 90, z, false);
+        K.mesh(new THREE.BoxGeometry(4.4, 1.6, 1.2), trim, g, x + 2.2, 20, z); K.mesh(new THREE.BoxGeometry(3, 1.6, 1.2), trim, g, x + 1.5, 24, z);
+        // the seal, held up
+        const seal = new THREE.Group(); seal.position.set(h.left.x, h.left.y + 4, h.left.z + 2); g.add(seal);
+        K.cyl(6, 6, 1.2, K.M.wax, seal).rotation.x = Math.PI / 2; K.ring(4.4, 0.4, lit(), seal, 0, 0, 0.8, false); K.gem(1.6, lit(), seal, 0, 0, 1.2, 1);
         // the pact: a sealed scroll at the belt, and the chain that binds
         const scroll = K.cyl(1.6, 1.6, 12, K.M.wax, g, 3, 47, 9.4); scroll.rotation.z = 1.2; K.cyl(1.9, 1.9, 1.4, lit(), g, 3, 47, 9.4).rotation.z = 1.2;
         for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU, l = K.ring(1.5, 0.4, trim, g, Math.cos(a) * 12, 30 + Math.sin(a * 2) * 2, Math.sin(a) * 9, false); l.rotation.set(i % 2 ? 1.2 : 0, -a, 0); }
         for (let i = 0; i < 5; i++) K.mesh(new THREE.ConeGeometry(0.9, 5, 5), trim, g, -4.4 + i * 2.2, 88.6 - Math.abs(i - 2) * 0.9, 2); K.ring(4.9, 0.8, trim, g, 0, 85.4);
-        return (t) => { scales.rotation.z = Math.sin(t / 1500) * 0.09; };
+        return (t) => { seal.rotation.y = Math.sin(t / 1500) * 0.3; };
     }],
 };
 

@@ -6,3 +6,4 @@ data/covers/
 .env
 data/assay_survey/
 resources/legacy
+keys.json

@@ -132,6 +132,10 @@ async def init_db(sources: dict[str, str]) -> None:
     await _rename_archetypes()
     await _rename_old_archetypes()
     await _form_deities()
+    await _realign_archetypes()
+    await _give_patrons()
+    from backend.services.dungeon import seed as seed_dungeon  # avoids an import cycle
+    await seed_dungeon()
     await _rename_state("idols", "paragons")
     await _rename_state("anvil", "targets")
 
@@ -166,11 +170,11 @@ async def _rename_archetypes() -> None:
         await session.commit()
 
 
-RENAMED_ARCHETYPES = {"juggernaut": "paladin", "terraformer": "mariner"}
+RENAMED_ARCHETYPES = {"juggernaut": "vanguard", "terraformer": "mariner"}
 
 
 async def _rename_old_archetypes() -> None:
-    """2026-11-24: juggernaut became paladin, terraformer mariner."""
+    """2026-11-24: juggernaut became paladin (the protector: the vanguard since 2026-11-29), terraformer mariner."""
     async with SessionLocal() as session:
         for player in (await session.scalars(select(Entity).where(Entity.type == "player"))).all():
             new = RENAMED_ARCHETYPES.get((player.details or {}).get("archetype"))
@@ -180,6 +184,50 @@ async def _rename_old_archetypes() -> None:
         notes = ((row.value if row else None) or {}).get("paragons", {})
         if notes.keys() & RENAMED_ARCHETYPES.keys():
             row.value = {"paragons": {RENAMED_ARCHETYPES.get(k, k): v for k, v in notes.items()}}
+        await session.commit()
+
+
+# 2026-11-29: the protector (Mars) became the Vanguard and the leader (Jupiter) the Paladin; the druid the shaman.
+REALIGNED_ARCHETYPES = {"paladin": "vanguard", "vanguard": "paladin", "druid": "shaman"}
+
+
+async def _realign_archetypes() -> None:
+    """Once (2026-11-29), all at a time, since paladin and vanguard trade places: players and the Cohort's notes."""
+    async with SessionLocal() as session:
+        if await session.get(AppState, "archetypes_realigned"):
+            return
+        for player in (await session.scalars(select(Entity).where(Entity.type == "player"))).all():
+            new = REALIGNED_ARCHETYPES.get((player.details or {}).get("archetype"))
+            if new:
+                player.details = {**player.details, "archetype": new}
+        row = await session.get(AppState, "paragons")
+        if row:
+            notes = (row.value or {}).get("paragons", {})
+            row.value = {"paragons": {REALIGNED_ARCHETYPES.get(k, k): v for k, v in notes.items()}}
+        session.add(AppState(key="archetypes_realigned", value=True))
+        await session.commit()
+
+
+# a deity's patrons, by the archetype each governs: Career ~ Jupiter, Mercury, Minerva, ...
+DEITY_PATRONS = {"career": ["paladin", "merchant", "wizard"], "lexa": ["enchanter", "templar"], "family": ["cleric"],
+                 "gym": ["vanguard"], "embra nexa": ["artificer", "bard"], "movement": ["enchanter", "bard"]}
+
+
+async def _give_patrons() -> None:
+    """Once (2026-11-29): the Gym deity, and each deity's patrons (left alone where already set)."""
+    async with SessionLocal() as session:
+        if await session.get(AppState, "patrons_given"):
+            return
+        deities = (await session.scalars(select(Entity).where(Entity.type == "deity"))).all()
+        if not any(d.name.strip().lower() == "gym" for d in deities):
+            gym = Entity(id=uuid.uuid4(), type="deity", name="Gym", details={})
+            session.add(gym)
+            deities = [*deities, gym]
+        for deity in deities:
+            patrons = DEITY_PATRONS.get(deity.name.strip().lower())
+            if patrons and not (deity.details or {}).get("patrons"):
+                deity.details = {**(deity.details or {}), "patrons": patrons}
+        session.add(AppState(key="patrons_given", value=True))
         await session.commit()
 
 

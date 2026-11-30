@@ -209,6 +209,7 @@ function startFeed(get) {
     feed.on('adventures', (msg) => get().setAdventures(msg.adventures));
     feed.on('entities', (msg) => get().setEntities(msg.entities));
     feed.on('ambrosia', (msg) => get().setAmbrosia(msg.ambrosia));
+    feed.on('dungeon', (msg) => get().setDungeon(msg.dungeon));
     feed.on('source_status', (msg) => get().setSourceStatus(msg.source));
     feed.on('transitions', (msg) => get().addTransitions(msg.transitions));
 }
@@ -840,6 +841,16 @@ const workspaceStore = (set, get) => ({
 
     ambrosia: { balance: 0, entries: [], by_kind: {} },
     setAmbrosia: (ambrosia) => set({ ambrosia }),
+    dungeon: { drills: [], runs: [] },
+    setDungeon: (dungeon) => set({ dungeon }),
+    dungeonRoomId: null,
+    setDungeonRoom: (dungeonRoomId) => set({ dungeonRoomId }),
+    dungeonCall: async (method, path, body) => {
+        const res = /** @type {string | (DungeonState & { run_id?: string })} */ (await sendJson(`/api/dungeon${path}`, method, body));
+        if (typeof res === 'string') return res;
+        set({ dungeon: { drills: res.drills, runs: res.runs } });   // before the broadcast
+        return res;
+    },
 
     setPartyMember: async (adventureId, playerId, changes) => {
         const res = await sendJson(`/api/adventures/${adventureId}/party/${playerId}`, 'PUT', changes);

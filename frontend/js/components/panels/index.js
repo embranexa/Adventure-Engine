@@ -12,9 +12,11 @@ import { CodexPanel } from './CodexPanel.js';
 import { CohortPanel } from './CohortPanel.js';
 import { ComplexPanel } from './ComplexPanel.js';
 import { DepositPanel } from './DepositPanel.js';
+import { DungeonPanel } from './DungeonPanel.js';
 import { InventoryPanel } from './InventoryPanel.js';
 import { LedgerPanel } from './LedgerPanel.js';
 import { MapPanel } from './MapPanel.js';
+import { MasteryPanel } from './MasteryPanel.js';
 import { NecropolisPanel } from './NecropolisPanel.js';
 import { NodeCard } from './NodeCard.js';
 import { PantheonPanel } from './PantheonPanel.js';
@@ -45,4 +47,6 @@ export const PANEL_COMPONENTS = {
     pantheon: PantheonPanel,
     assayer: AssayerPanel,
     deposit: DepositPanel,
+    mastery: MasteryPanel,
+    dungeon: DungeonPanel,
 };

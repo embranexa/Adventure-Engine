@@ -1,5 +1,6 @@
 // Favor with the deities (pure): supply (what sealed artifacts in the Treasury fulfil) minus
 // demand (set by hand in the Pantheon).
+import { practiceFavor } from './dungeon.js';
 
 /** @typedef {'impressed' | 'satisfied' | 'hungry' | 'starving'} FavorState */
 /** A deity's states, neediest first. @type {Record<FavorState, { label: string, color: string, rings: number, range: string }>} */
@@ -25,11 +26,14 @@ export function factorOf(a, deityId) {
 /** Whether an adventure feeds its deities now. @param {AdventureRecord} a */
 export const feeds = (a) => a.phase === 'completed' && Boolean(a.enshrining?.sealed_at);
 
-/** @param {Entity} deity @param {AdventureRecord[]} adventures */
-export function favorOf(deity, adventures) {
+/** Supply is sealed artifacts' factors plus `practice`: the Dungeon's runs for it in the last
+ *  FAVOR_WINDOW_DAYS (lib/dungeon.js). @param {Entity} deity @param {AdventureRecord[]} adventures @param {DungeonState} [dungeon] */
+export function favorOf(deity, adventures, dungeon) {
     const offerings = adventures.filter((a) => feeds(a) && factorOf(a, deity.id)).sort((x, y) => factorOf(y, deity.id) - factorOf(x, deity.id));
-    const supply = offerings.reduce((n, a) => n + factorOf(a, deity.id), 0), demand = deity.details.demand ?? 0;
-    return { offerings, supply, demand, favor: supply - demand, state: favorState(supply - demand) };
+    const practice = dungeon ? practiceFavor(deity.id, dungeon) : 0;
+    const supply = Math.round((offerings.reduce((n, a) => n + factorOf(a, deity.id), 0) + practice) * 100) / 100, demand = deity.details.demand ?? 0;
+    const favor = Math.round((supply - demand) * 100) / 100;
+    return { offerings, practice, supply, demand, favor, state: favorState(favor) };
 }
 
 /** With its sign, and a true minus. @param {number} n */

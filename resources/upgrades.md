@@ -1,14 +1,8 @@
-[mastery]
-- attribute . skill . spell . play
-- skill tree
+[utility]
+- port card deck to be printed { archetypes, items, adventures, ... }
 
-[assayer]
-- cant extract dates for multi-day events, such as https://musichackspace.org/events/hackathon-la-january-2027
+[dungeon]
+- module/function to farm experience: conversation advancement, rejection/humiliation exposure therapy, networking, etc
 
-[centrifuge]
-- embed autonomous filter
-
-[visuals]
-- magic visuals, spells, natural forces, elements, biomes
-
-[inbox]
+[athanor]
+- link patrons/archetypes to adventures?

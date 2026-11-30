@@ -105,39 +105,8 @@ button { font-family: inherit; }
 .leviathan-body { transform-box: fill-box; transform-origin: center; animation: leviathan-undulate 11s ease-in-out infinite; }
 .lume { animation: lume 5s ease-in-out infinite; filter: drop-shadow(0 0 6px #5fe0e6); }
 
-/* the other worlds outside the window (components/Abyss.js) */
-.abyss.world-aquarium {
-    background:
-        radial-gradient(1400px 700px at 50% -10%, #0c3640, transparent 70%),
-        radial-gradient(1200px 600px at 50% 115%, #062026, transparent 70%),
-        #021014;
-}
-.aq-shaft { background: linear-gradient(180deg, rgba(140, 230, 240, 0.09), transparent 80%); }
-@keyframes aq-swim-r { from { transform: translateX(-30vw); } to { transform: translateX(120vw); } }
-@keyframes aq-swim-l { from { transform: translateX(120vw); } to { transform: translateX(-30vw); } }
-.aq-school { position: absolute; left: 0; animation: aq-swim-r 80s linear infinite; }
-.aq-kelp { position: absolute; left: 0; bottom: 0; width: 100%; height: 55%; }
-@keyframes aq-sway { 0%, 100% { transform: skewX(-3deg); } 50% { transform: skewX(3deg); } }
-.aq-strand { transform-box: fill-box; transform-origin: 50% 100%; animation: aq-sway 9s ease-in-out infinite; }
-@keyframes aq-rise { from { transform: translateY(0); opacity: 0; } 10% { opacity: 0.5; } 90% { opacity: 0.4; } to { transform: translateY(-110vh); opacity: 0; } }
-.aq-bubble { position: absolute; bottom: -20px; border-radius: 50%; border: 1px solid rgba(170, 240, 250, 0.35); animation: aq-rise 20s linear infinite; }
+/* the other worlds outside the window (components/Worlds.js): shared stars and nebula */
 
-.abyss.world-terrarium {
-    background:
-        radial-gradient(1200px 600px at 30% 0%, #10200f, transparent 70%),
-        radial-gradient(1400px 700px at 70% 110%, #0d1a0a, transparent 70%),
-        #040804;
-}
-@keyframes te-drift { 0%, 100% { translate: 0 0; } 50% { translate: 6vw -2vh; } }
-.te-mist { position: absolute; inset: 40% -20% 0 -20%; background: radial-gradient(60% 50% at 50% 60%, rgba(140, 170, 140, 0.06), transparent 70%); filter: blur(30px); animation: te-drift 60s ease-in-out infinite; }
-.te-plants { position: absolute; left: 0; bottom: 0; width: 100%; height: 50%; }
-@keyframes te-nod { 0%, 100% { transform: rotate(-1.5deg); } 50% { transform: rotate(1.5deg); } }
-.te-fern { transform-box: fill-box; transform-origin: 50% 100%; animation: te-nod 12s ease-in-out infinite; }
-@keyframes te-wander { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(4vw, -3vh); } 50% { transform: translate(1vw, -6vh); } 75% { transform: translate(-3vw, -2vh); } }
-@keyframes te-glow { 0%, 100% { opacity: 0.15; } 50% { opacity: 0.85; } }
-.te-fly { position: absolute; border-radius: 50%; background: #d8f27a; box-shadow: 0 0 8px 2px rgba(216, 242, 122, 0.5); animation-name: te-wander, te-glow; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
-
-.abyss.world-astrarium { background: #020309; }
 .as-nebula {
     position: absolute; inset: -10%;
     background:
@@ -149,10 +118,132 @@ button { font-family: inherit; }
 .as-star { position: absolute; border-radius: 50%; background: #cfe3ff; box-shadow: 0 0 3px rgba(207, 227, 255, 0.6); }
 @keyframes as-twinkle { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.95; } }
 .as-twinkle { animation: as-twinkle 5s ease-in-out infinite; }
-.as-orrery { position: absolute; left: 62%; top: 58%; width: 800px; height: 800px; transform: translate(-50%, -50%) rotateX(62deg); opacity: 0.9; }
 @keyframes as-turn { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-.as-orbit { animation: as-turn 200s linear infinite; }
-.as-runes { animation: as-turn 600s linear infinite reverse; }
+
+/* a magic circle in one colour (Worlds.js Circle): two masked layers, counter-rotating */
+.w-circle { position: absolute; pointer-events: none; }
+.w-circle-layer { position: absolute; inset: 0; mask-size: contain; mask-repeat: no-repeat; mask-position: center; -webkit-mask-size: contain; -webkit-mask-repeat: no-repeat; -webkit-mask-position: center; animation: as-turn 300s linear infinite; }
+.w-circle-layer.back { inset: 14%; animation-direction: reverse; animation-duration: 220s; }
+
+/* Ignis: fire */
+.abyss.world-ignis { background: radial-gradient(1400px 600px at 50% 118%, #3a1206, transparent 70%), radial-gradient(900px 500px at 50% -10%, #120807, transparent 70%), #070303; }
+@keyframes ig-breathe { 0%, 100% { opacity: 0.55; } 50% { opacity: 0.9; } }
+.ig-glow { position: absolute; left: -10%; right: -10%; bottom: -12%; height: 45%; background: radial-gradient(60% 60% at 50% 100%, rgba(255, 110, 30, 0.22), transparent 70%); filter: blur(10px); animation: ig-breathe 9s ease-in-out infinite; }
+.ig-sigil { left: 50%; top: 46%; transform: translate(-50%, -50%); opacity: 0.09; }
+.ig-ground { position: absolute; left: 0; bottom: 0; width: 100%; height: 34%; }
+@keyframes ig-crack { 0%, 100% { stroke-opacity: 0.35; } 50% { stroke-opacity: 0.95; } }
+.ig-crack { fill: none; stroke: #ff7a2e; stroke-width: 0.35; stroke-linecap: round; filter: drop-shadow(0 0 1.2px #ff9a3e); animation: ig-crack 6s ease-in-out infinite; }
+@keyframes ig-haze { 0%, 100% { transform: scaleY(1) translateX(0); } 50% { transform: scaleY(1.15) translateX(1vw); } }
+.ig-haze { position: absolute; left: -5%; right: -5%; bottom: 8%; height: 22%; background: linear-gradient(0deg, rgba(255, 120, 50, 0.07), transparent); filter: blur(14px); transform-origin: bottom; animation: ig-haze 7s ease-in-out infinite; }
+@keyframes ig-rise { 0% { transform: translate(0, 0); opacity: 0; } 10% { opacity: 0.9; } 70% { opacity: 0.6; } 100% { transform: translate(var(--sway), -95vh); opacity: 0; } }
+.ig-ember { position: absolute; bottom: 6%; border-radius: 50%; background: #ffb062; box-shadow: 0 0 6px 2px rgba(255, 120, 40, 0.6); animation: ig-rise 16s ease-out infinite; }
+
+/* Terra: earth, a crystal cavern */
+.abyss.world-terra { background: radial-gradient(1000px 600px at 50% 50%, #17111c, transparent 70%), #08060a; }
+.tr-cave { position: absolute; inset: 0; width: 100%; height: 100%; }
+@keyframes tr-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.85; } }
+.tr-cluster { animation: tr-pulse 8s ease-in-out infinite; }
+.tr-cluster path { fill: currentColor; fill-opacity: 0.22; stroke: currentColor; stroke-width: 0.18; stroke-opacity: 0.8; filter: drop-shadow(0 0 1.4px currentColor); }
+@keyframes tr-drip { 0%, 80% { transform: translateY(0); opacity: 0; } 82% { opacity: 0.8; } 100% { transform: translateY(70vh); opacity: 0; } }
+.tr-drip { position: absolute; width: 2px; height: 6px; border-radius: 1px; background: #8fd8e8; animation: tr-drip 9s ease-in infinite; }
+@keyframes tr-float { 0%, 100% { transform: translate(0, 0); opacity: 0.15; } 50% { transform: translate(3vw, -4vh); opacity: 0.5; } }
+.tr-mote { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #d8c8ff; animation: tr-float 40s ease-in-out infinite; }
+
+/* Aer: air and storm */
+.abyss.world-aer { background: linear-gradient(180deg, #0d1219 0%, #141b25 55%, #0a0d12 100%); }
+.ae-clouds { position: absolute; left: 0; width: 200%; background-repeat: repeat-x; animation: ae-drift linear infinite; }
+@keyframes ae-drift { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.ae-clouds.far { top: 0; height: 55%; opacity: 0.5; animation-duration: 240s; background-image: radial-gradient(18% 40% at 10% 40%, #2a3442, transparent 70%), radial-gradient(22% 45% at 35% 30%, #253040, transparent 70%), radial-gradient(16% 35% at 62% 45%, #2c3646, transparent 70%), radial-gradient(20% 40% at 85% 35%, #26303e, transparent 70%); background-size: 50% 100%; filter: blur(16px); }
+.ae-clouds.mid { top: 8%; height: 50%; opacity: 0.65; animation-duration: 150s; background-image: radial-gradient(14% 34% at 20% 50%, #1f2833, transparent 70%), radial-gradient(18% 40% at 55% 40%, #222c38, transparent 70%), radial-gradient(12% 30% at 80% 55%, #1d2530, transparent 70%); background-size: 50% 100%; filter: blur(12px); }
+.ae-clouds.near { top: -6%; height: 40%; opacity: 0.8; animation-duration: 90s; background-image: radial-gradient(20% 50% at 30% 30%, #11161d, transparent 70%), radial-gradient(24% 45% at 75% 25%, #0f141a, transparent 70%); background-size: 50% 100%; filter: blur(10px); }
+@keyframes ae-flash { 0%, 61%, 63.5%, 64.5%, 100% { opacity: 0; } 62% { opacity: 0.5; } 64% { opacity: 0.25; } }
+.ae-flash { position: absolute; inset: 0; background: radial-gradient(60% 50% at 60% 25%, rgba(200, 215, 255, 0.35), transparent 70%); animation: ae-flash 17s linear infinite; }
+.ae-bolt { position: absolute; inset: 0; width: 100%; height: 100%; filter: drop-shadow(0 0 3px #c8d6ff); animation: ae-flash 17s linear infinite; }
+@keyframes ae-gust { from { transform: translateX(-30vw); opacity: 0; } 20% { opacity: 0.35; } 80% { opacity: 0.25; } to { transform: translateX(130vw); opacity: 0; } }
+.ae-streak { position: absolute; left: 0; height: 1px; background: linear-gradient(90deg, transparent, rgba(190, 210, 235, 0.45), transparent); animation: ae-gust 6s linear infinite; }
+
+/* Aether: the fifth element */
+.abyss.world-aether { background: radial-gradient(1200px 800px at 55% 50%, #0b0a1c, transparent 70%), #030309; }
+.at-constellations { position: absolute; inset: 0; width: 100%; height: 100%; }
+@keyframes at-figure { 0%, 100% { opacity: 0; } 15%, 45% { opacity: 0.6; } 60% { opacity: 0; } }
+.at-figure { animation: at-figure 26s ease-in-out infinite; }
+.at-figure polyline { fill: none; stroke: #c9b7ff; stroke-width: 0.12; stroke-opacity: 0.6; vector-effect: non-scaling-stroke; }
+.at-figure circle { fill: #efe8ff; }
+.at-circle { left: 55%; top: 50%; transform: translate(-50%, -50%); opacity: 0.07; }
+.at-circle.small { opacity: 0.12; }
+
+/* Grove: an enchanted forest at night */
+.abyss.world-grove { background: radial-gradient(1200px 700px at 70% 10%, #10241a, transparent 70%), radial-gradient(1000px 500px at 30% 110%, #0a1a10, transparent 70%), #030805; }
+.gr-moon { position: absolute; right: 16%; top: 9%; width: 90px; height: 90px; border-radius: 50%; background: radial-gradient(circle at 40% 40%, #e8f5e8, #9fc4a8 70%); opacity: 0.25; box-shadow: 0 0 60px 20px rgba(160, 220, 180, 0.12); }
+.gr-wood { position: absolute; inset: 0; width: 100%; height: 100%; }
+@keyframes gr-rune { 0%, 100% { stroke-opacity: 0.2; } 50% { stroke-opacity: 0.95; } }
+.gr-rune { fill: none; stroke: #7ff0c8; stroke-width: 0.5; stroke-linecap: round; filter: drop-shadow(0 0 1px #7ff0c8); animation: gr-rune 7s ease-in-out infinite; }
+@keyframes gr-mist { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(5vw); } }
+.gr-mist { position: absolute; left: -20%; right: -20%; bottom: 0; height: 40%; background: radial-gradient(60% 60% at 50% 80%, rgba(150, 200, 170, 0.08), transparent 70%); filter: blur(24px); animation: gr-mist 50s ease-in-out infinite; }
+@keyframes gr-wander { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(3vw, -5vh); } 50% { transform: translate(-1vw, -10vh); } 75% { transform: translate(-3vw, -4vh); } }
+@keyframes gr-glow { 0%, 100% { opacity: 0.2; } 50% { opacity: 0.9; } }
+.gr-wisp { position: absolute; border-radius: 50%; box-shadow: 0 0 10px 3px currentColor; animation-name: gr-wander, gr-glow; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+
+/* Aurora: the tundra */
+.abyss.world-aurora { background: linear-gradient(180deg, #03060f 0%, #071224 60%, #0d1a2c 100%); }
+.au-lights { position: absolute; left: 0; top: 0; width: 100%; height: 70%; filter: blur(6px); }
+@keyframes au-wave { 0%, 100% { transform: translateX(0) skewX(0deg) scaleY(1); opacity: 0.7; } 50% { transform: translateX(-4%) skewX(-8deg) scaleY(1.15); opacity: 1; } }
+.au-ribbon { transform-box: fill-box; transform-origin: 50% 0; animation: au-wave 22s ease-in-out infinite; }
+.au-ribbon.two { animation-duration: 31s; animation-delay: -9s; }
+.au-ribbon.three { animation-duration: 27s; animation-delay: -17s; opacity: 0.6; }
+.au-ridges { position: absolute; left: 0; bottom: 0; width: 100%; height: 45%; }
+@keyframes au-fall { 0% { transform: translate(0, -5vh); opacity: 0; } 10% { opacity: 0.7; } 100% { transform: translate(var(--sway), 105vh); opacity: 0.2; } }
+.au-flake { position: absolute; top: 0; border-radius: 50%; background: #e8f0ff; animation: au-fall 30s linear infinite; }
+
+/* Dunes: the desert at night */
+.abyss.world-dunes { background: linear-gradient(180deg, #05040c 0%, #120d22 55%, #1f1628 100%); }
+.du-moon { position: absolute; left: 22%; top: 12%; width: 120px; height: 120px; border-radius: 50%; background: radial-gradient(circle at 38% 38%, #fff6e2, #d9c49a 72%); opacity: 0.4; box-shadow: 0 0 90px 30px rgba(255, 230, 180, 0.1); }
+.du-dunes { position: absolute; left: 0; bottom: 0; width: 100%; height: 55%; }
+@keyframes du-haze { 0%, 100% { transform: translateX(0); opacity: 0.5; } 50% { transform: translateX(-6vw); opacity: 0.9; } }
+.du-haze { position: absolute; left: -20%; right: -20%; bottom: 10%; height: 25%; background: radial-gradient(60% 50% at 50% 60%, rgba(220, 180, 140, 0.06), transparent 70%); filter: blur(20px); animation: du-haze 40s ease-in-out infinite; }
+@keyframes du-blow { from { transform: translateX(110vw); opacity: 0; } 20% { opacity: 0.3; } 80% { opacity: 0.2; } to { transform: translateX(-20vw); opacity: 0; } }
+.du-sand { position: absolute; left: 0; height: 1px; background: linear-gradient(90deg, transparent, rgba(230, 200, 160, 0.5), transparent); animation: du-blow 8s linear infinite; }
+
+/* Arcanum: runes drifting, spell circles blooming */
+.abyss.world-arcanum { background: radial-gradient(1100px 700px at 50% 45%, #140d22, transparent 70%), #050309; }
+.ar-veil { position: absolute; inset: -10%; background: radial-gradient(35% 30% at 25% 30%, rgba(140, 90, 220, 0.09), transparent 70%), radial-gradient(30% 25% at 75% 70%, rgba(90, 160, 220, 0.08), transparent 70%); filter: blur(20px); }
+@keyframes ar-bloom { 0%, 100% { transform: translate(-50%, -50%) scale(0.6) rotate(0deg); opacity: 0; } 12% { opacity: 0.22; } 22% { transform: translate(-50%, -50%) scale(1) rotate(40deg); opacity: 0.16; } 34% { transform: translate(-50%, -50%) scale(1.1) rotate(60deg); opacity: 0; } }
+.ar-bloom { position: absolute; width: 0; height: 0; animation: ar-bloom 35s ease-in-out infinite; }
+.ar-bloom .w-circle { left: 0; top: 0; transform: translate(-50%, -50%); }
+@keyframes ar-drift { 0% { transform: translateY(5vh) rotate(0deg); opacity: 0; } 15% { opacity: 0.45; } 85% { opacity: 0.3; } 100% { transform: translateY(-105vh) rotate(var(--spin)); opacity: 0; } }
+.ar-rune { position: absolute; bottom: 0; overflow: visible; animation: ar-drift 60s linear infinite; }
+.ar-rune path { fill: none; stroke: #c9b0ff; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 2px #9a7aff); }
+
+/* Leylines: lines of power across a dark land */
+.abyss.world-leylines { background: radial-gradient(1200px 500px at 50% 100%, #0b1428, transparent 70%), linear-gradient(180deg, #020309 0%, #050814 50%, #08101f 100%); }
+.ll-plane { position: absolute; left: -25%; right: -25%; top: 30%; height: 110%; transform: perspective(900px) rotateX(62deg); transform-origin: 50% 0; }
+.ll-plane > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ll-grid line { stroke: #4a6aa8; stroke-opacity: 0.08; stroke-width: 0.1; }
+.ll-line { fill: none; stroke: #6f9cff; stroke-opacity: 0.22; stroke-width: 0.25; }
+@keyframes ll-run { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+.ll-pulse { fill: none; stroke: #bcd4ff; stroke-width: 0.45; stroke-linecap: round; stroke-dasharray: 6 94; filter: drop-shadow(0 0 0.8px #8fb3ff); animation: ll-run 10s linear infinite; }
+@keyframes ll-flare { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
+.ll-node { fill: #cfe0ff; filter: drop-shadow(0 0 1px #8fb3ff); animation: ll-flare 6s ease-in-out infinite; }
+.ll-ring { fill: none; stroke: #8fb3ff; stroke-opacity: 0.25; stroke-width: 0.15; }
+.ll-circle { transform: translate(-50%, -50%); opacity: 0.25; aspect-ratio: 1; height: auto !important; }
+
+/* Singularity: a black hole */
+.abyss.world-singularity { background: #010103; }
+@keyframes si-swirl { to { transform: rotate(360deg); } }
+.si-swirl { position: absolute; left: 50%; top: 50%; width: 160vmax; height: 160vmax; margin: -80vmax 0 0 -80vmax; animation: si-swirl 900s linear infinite; }
+.si-swirl .as-star { opacity: 0.35 !important; }
+.si-hole { position: absolute; left: 62%; top: 48%; width: 0; height: 0; }
+.si-disk { position: absolute; left: -330px; top: -330px; width: 660px; height: 660px; border-radius: 50%;
+    background: conic-gradient(from 0deg, #ffcf8a, #ff7a2e 20%, #5a1a08 40%, #ff9a4e 60%, #fff0c8 75%, #ff7a2e 90%, #ffcf8a);
+    mask: radial-gradient(circle, transparent 28%, #000 31%, #000 46%, transparent 70%); -webkit-mask: radial-gradient(circle, transparent 28%, #000 31%, #000 46%, transparent 70%);
+    transform: rotateX(76deg) rotate(0deg); opacity: 0.55; filter: blur(2px); animation: si-spin 30s linear infinite; }
+@keyframes si-spin { to { transform: rotateX(76deg) rotate(360deg); } }
+.si-lens { position: absolute; left: -150px; top: -150px; width: 300px; height: 300px; border-radius: 50%;
+    background: conic-gradient(from 180deg, transparent 0 20%, rgba(255, 190, 120, 0.6) 30%, rgba(255, 240, 210, 0.7) 50%, rgba(255, 190, 120, 0.6) 70%, transparent 80% 100%);
+    mask: radial-gradient(circle, transparent 60%, #000 63%, #000 70%, transparent 74%); -webkit-mask: radial-gradient(circle, transparent 60%, #000 63%, #000 70%, transparent 74%);
+    filter: blur(2px); animation: ll-flare 8s ease-in-out infinite; }
+.si-core { position: absolute; left: -95px; top: -95px; width: 190px; height: 190px; border-radius: 50%; background: #000; box-shadow: 0 0 40px 10px #000; }
+.si-photon { position: absolute; left: -100px; top: -100px; width: 200px; height: 200px; border-radius: 50%; box-shadow: 0 0 0 1.5px rgba(255, 220, 170, 0.5), 0 0 30px 4px rgba(255, 160, 80, 0.25); }
 
 /* ═════════ Shell + top bar ═════════ */
 #root, .workspace-shell {
@@ -1906,3 +1997,113 @@ button.gr-skill { cursor: pointer; } button.gr-skill:hover { color: #fff; box-sh
 .as-site b { flex: 0 1 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 500; } .as-site small { flex: 0 0 74px; }
 .as-site span { flex: 1; display: flex; gap: 2px; height: 6px; } .as-site span i { border-radius: 3px; }
 .dp-box { width: 100%; } .dp-held b small { display: block; color: var(--text-dim); font: 400 11px var(--font-body); white-space: normal; }
+
+/* ---- Mastery: the skill map ---- */
+.mm-wrap { display: flex; flex-direction: column; min-height: 0; padding: 10px 6px 6px 14px; }
+.mm-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mm-count { margin-left: auto; color: var(--text-dim); font-size: 12px; }
+.mm-map { flex: 1; min-height: 0; width: 100%; height: 100%; overflow: visible; font-family: "Saira Condensed", sans-serif; }
+.mm-circle circle, .mm-circle line, .mm-circle polygon { fill: none; stroke: #e6c98a; stroke-opacity: 0.16; stroke-width: 1.2; }
+.mm-turn { transform-origin: 0 0; animation: mm-turn 240s linear infinite; }
+.mm-turn.back { animation-direction: reverse; animation-duration: 180s; }
+@keyframes mm-turn { to { transform: rotate(360deg); } }
+.mm-order { font-size: 15px; letter-spacing: 3px; text-anchor: middle; dominant-baseline: middle; opacity: 0.75; }
+.mm-school path { fill: none; stroke: #e6c98a; stroke-opacity: 0.3; stroke-width: 1.5; }
+.mm-school text { fill: var(--text-dim); font-size: 12px; letter-spacing: 1px; text-anchor: middle; dominant-baseline: middle; }
+.mm-line { stroke-width: 1.4; transition: opacity 0.2s; }
+.mm-line.attr { stroke: #e6c98a; stroke-opacity: 0.22; }
+.mm-line.req { stroke: #cfd6e4; stroke-opacity: 0.55; stroke-width: 1.8; color: #cfd6e4; }
+.mm-line.spell { stroke: #b48cff; stroke-opacity: 0.4; stroke-dasharray: 4 5; }
+.mm-line.hot { stroke-opacity: 0.95; stroke-width: 2.4; }
+.mm-map .dim { opacity: 0.18; }
+.mm-attr circle { fill: rgba(9, 10, 14, 0.9); stroke: #e6c98a; stroke-width: 1.4; }
+.mm-attr text { fill: #e6c98a; font-size: 14px; text-anchor: middle; }
+.mm-spell path { fill: rgba(9, 10, 14, 0.9); stroke: #b48cff; stroke-width: 1.5; }
+.mm-spell text { fill: #c9b0ff; font-size: 12px; text-anchor: middle; }
+.mm-skill { cursor: pointer; transition: opacity 0.2s; }
+.mm-skill circle { fill: color-mix(in srgb, var(--c) 28%, #090a0e); stroke: var(--c); stroke-width: 2; }
+.mm-skill:hover circle, .mm-skill.sel circle { fill: color-mix(in srgb, var(--c) 55%, #090a0e); }
+.mm-skill text { fill: var(--text); font-size: 13px; text-anchor: middle; pointer-events: none; paint-order: stroke; stroke: #07080b; stroke-width: 4px; }
+.mm-skill .mm-halo { fill: none; stroke-dasharray: 3 4; stroke-width: 1.4; animation: mm-turn 12s linear infinite; transform-box: fill-box; transform-origin: center; }
+@media (prefers-reduced-motion: reduce) { .mm-turn, .mm-skill .mm-halo { animation: none; } }
+
+/* ---- The Oracle: the strip under the top bar ---- */
+.oracle { display: flex; align-items: center; gap: 14px; padding: 4px 24px 4px 18px; position: relative; z-index: 2; min-width: 0; }
+.oracle-templum { width: 40px; height: 40px; flex-shrink: 0; }
+.oracle-templum circle { fill: none; stroke: #e6c98a; stroke-opacity: 0.45; stroke-width: 0.7; }
+.oracle-templum line { stroke: #e6c98a; stroke-opacity: 0.6; stroke-width: 0.7; }
+.oracle-templum .oracle-eye { fill: #0b0c10; stroke-opacity: 0.8; }
+.oracle-turn { animation: mm-turn 90s linear infinite; }
+.oracle-read { display: flex; flex-direction: column; min-width: 0; flex: 0 1 auto; max-width: 42%; }
+.oracle-bluf { font: 600 14px var(--font-display); letter-spacing: 0.06em; color: var(--text-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oracle-bluf.l1 { color: #f3d27a; } .oracle-bluf.l2 { color: #ff8a80; }
+.oracle-motto { font: italic 500 12px var(--font-display); letter-spacing: 0.1em; color: #b9a473; white-space: nowrap; }
+.oracle-signs { display: flex; gap: 6px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; justify-content: flex-end; }
+.oracle-sign { display: flex; align-items: center; gap: 6px; flex-shrink: 0; max-width: 260px; padding: 3px 10px 3px 8px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
+    background: color-mix(in srgb, var(--c) 10%, rgba(6, 7, 9, 0.6)); color: var(--text); font: 500 12px var(--font-display); letter-spacing: 0.04em; cursor: pointer; }
+.oracle-sign:hover { background: color-mix(in srgb, var(--c) 24%, rgba(6, 7, 9, 0.7)); }
+.oracle-sign i { font-style: normal; color: var(--c); }
+.oracle-sign span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { .oracle-turn { animation: none; } }
+
+/* ---- The Dungeon ---- */
+.dungeon { display: flex; flex-direction: column; min-height: 0; }
+.dg-rooms { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 16px 4px; }
+.dg-room { display: flex; align-items: center; gap: 7px; padding: 4px 11px 4px 9px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--c) 45%, var(--steel-2));
+    background: rgba(6, 7, 9, 0.6); color: var(--text); font: 500 13px var(--font-display); letter-spacing: 0.04em; cursor: pointer; }
+.dg-room i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 6px var(--c); }
+.dg-room b { font: 600 12px var(--font-mono); color: var(--text-muted); }
+.dg-room small { color: var(--text-dim); font-size: 11px; }
+.dg-room.on { background: color-mix(in srgb, var(--c) 20%, rgba(6, 7, 9, 0.7)); border-color: var(--c); }
+.dg-room.dormant { opacity: 0.55; } .dg-room.dormant i { box-shadow: none; background: var(--steel-4); }
+.dg-grid { flex: 1; min-height: 0; display: flex; gap: 14px; padding: 8px 16px 16px; }
+.dg-side { flex: 1 1 50%; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+.dg-tiles { display: flex; gap: 22px; }
+.dg-tiles > div { display: flex; flex-direction: column; } .dg-tiles small { color: var(--text-dim); font-size: 11px; } .dg-tiles b { font: 600 22px var(--font-mono); color: var(--text-bright); }
+.dg-drill { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--steel-2); background: rgba(255, 255, 255, 0.015); }
+.dg-drill-head { display: flex; align-items: baseline; gap: 10px; } .dg-drill-head small { color: var(--text-dim); } .dg-drill-head button { margin-left: auto; }
+.dg-drill-edit { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; border-top: 1px dashed var(--steel-2); }
+.dg-depths { display: flex; flex-wrap: wrap; gap: 5px; }
+.dg-depth { padding: 5px 10px; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); background: color-mix(in srgb, var(--c) 12%, rgba(6, 7, 9, 0.6));
+    color: var(--text); font: 500 12px var(--font-display); letter-spacing: 0.05em; cursor: pointer; }
+.dg-depth:hover, .dg-depth.on { background: color-mix(in srgb, var(--c) 34%, rgba(6, 7, 9, 0.6)); border-color: var(--c); }
+.dg-depths.small .dg-depth { padding: 3px 8px; font-size: 11px; }
+.dg-tally { display: flex; gap: 8px; } .dg-tally input { width: 150px; }
+.dg-new { display: flex; flex-direction: column; gap: 8px; padding-top: 6px; border-top: 1px solid var(--steel-2); }
+.dg-run { border-radius: 5px; box-shadow: inset 2px 0 0 var(--c); background: rgba(255, 255, 255, 0.015); }
+.dg-run-head { display: flex; align-items: baseline; gap: 9px; width: 100%; padding: 6px 10px; background: none; border: 0; color: var(--text); font: 13px var(--font-body); text-align: left; cursor: pointer; }
+.dg-run-head i { width: 7px; height: 7px; border-radius: 50%; background: var(--c); align-self: center; }
+.dg-run-head em { font-style: normal; color: var(--c); font-family: var(--font-display); letter-spacing: 0.04em; }
+.dg-run-head b { font-weight: 500; color: var(--text-bright); } .dg-run-head small { margin-left: auto; color: var(--text-dim); white-space: nowrap; }
+.dg-run-body { display: flex; flex-direction: column; gap: 8px; padding: 4px 12px 12px 26px; }
+.cls-layer.danger { color: #ff8a80; border-color: #ef4e4e; }
+.dg-charts-head { display: flex; align-items: center; justify-content: space-between; }
+.dg-fig { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.dg-fig figcaption { font: 600 12px var(--font-display); letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-muted); }
+.dg-fig figcaption small { margin-left: 8px; text-transform: none; letter-spacing: 0; color: var(--text-dim); font-weight: 400; }
+.dg-chart { width: 100%; height: auto; overflow: visible; }
+.dg-axis { stroke: var(--steel-3); stroke-width: 1; }
+.dg-tick { fill: var(--text-dim); font: 10px var(--font-body); text-anchor: middle; }
+.dg-line { fill: none; stroke: #ecc46a; stroke-width: 2; stroke-linejoin: round; }
+.dg-dot { fill: #0b0c10; stroke: #ecc46a; stroke-width: 2; }
+.dg-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: var(--text-muted); }
+.dg-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.dg-funnel { display: flex; flex-direction: column; gap: 4px; }
+.dg-frow { display: grid; grid-template-columns: 70px 1fr 34px 44px; align-items: center; gap: 8px; font-size: 12px; }
+.dg-flabel { color: var(--text-muted); } .dg-frow b { font: 600 12px var(--font-mono); color: var(--text); text-align: right; } .dg-frow small { color: var(--text-dim); }
+.dg-fbar { height: 12px; border-radius: 0 4px 4px 0; background: rgba(255, 255, 255, 0.03); overflow: hidden; } .dg-fbar i { display: block; height: 100%; border-radius: 0 4px 4px 0; }
+.dg-heat { max-width: 420px; }
+.dg-table { width: 100%; border-collapse: collapse; font-size: 12px; } .dg-table th, .dg-table td { padding: 4px 8px; text-align: right; border-bottom: 1px solid var(--steel-2); }
+.dg-table th:first-child, .dg-table td:first-child { text-align: left; } .dg-table th { color: var(--text-muted); font-weight: 500; }
+@media (max-width: 900px) { .dg-grid { flex-direction: column; } }
+
+/* the twin, descended into the Dungeon: only the well's label stays */
+.twin-labels.descended .twin-label:not(.kind-well):not(.kind-door):not(.kind-plaque) { display: none !important; }
+.twin-label.kind-door { gap: 3px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 50%, var(--steel-2)); }
+.twin-label.kind-door .twin-label-name { color: var(--c); font-size: 10px; }
+.twin-label.kind-door.hover { box-shadow: inset 0 0 0 1px var(--c), 0 0 12px color-mix(in srgb, var(--c) 40%, transparent); }
+.twin-drill { flex-wrap: wrap; justify-content: center; max-width: 230px; }
+.twin-depth { border-color: color-mix(in srgb, var(--d) 70%, transparent); }
+.twin-depth:hover { background: color-mix(in srgb, var(--d) 30%, rgba(12, 13, 16, 0.85)); }
+.twin-label.kind-plaque { font: 600 11px var(--font-display); letter-spacing: 0.16em; text-transform: uppercase; color: #e6c98a; padding: 4px 12px; box-shadow: inset 0 0 0 1px rgba(230, 201, 138, 0.45); pointer-events: none; }
+.twin-label.kind-well .twin-label-name { letter-spacing: 0.18em; }

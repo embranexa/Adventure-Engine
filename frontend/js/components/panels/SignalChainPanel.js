@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { html } from '../../html.js';
 import { panelInUse, useWorkspaceStore } from '../../store.js';
-import { ENTITY_TYPES, PHASE_NODES, PHASE_STAGES, REVIEW_STAGES } from '../../lifecycle.js';
+import { ENTITY_TYPES, PHASE_NODES, PHASE_STAGES, REVIEW_STAGES, SKILL_BRANCHES } from '../../lifecycle.js';
+import { DEPTHS, FAVOR_WINDOW_DAYS, fresh as inWindow, practiceFavor, roomsOf, runsOf, streakOf, xpOf } from '../../lib/dungeon.js';
 import { passes, pendingChanges } from '../../filters.js';
 import { freshMinutes, freshTitle } from '../../lib/harvest.js';
 import { assayable } from '../../lib/assay.js';
-import { LENSES, byMatter, lensColor, lensRuns, lensValues, sourceColor } from '../../lib/lens.js';
+import { LENSES, byMatter, entityColor, lensColor, lensRuns, lensValues, sourceColor } from '../../lib/lens.js';
 import { eventNode, pipeFlows, twinModel } from '../../lib/twinModel.js';
 import { ASSAYER, CENTRIFUGE, CODEX, LODE, OUTSIDE, SUMP, nodeStage, twinNodes, twinPipes } from '../../lib/twinTopology.js';
 
@@ -30,6 +31,8 @@ const PANEL_MACHINES = {
     arena: [PHASE_NODES.consuming],
     agora: ['agora'],
     pantheon: ['pantheon'],
+    mastery: ['mastery'],
+    dungeon: ['dungeon'],
     assayer: [ASSAYER],
 };
 const RECENT = 15;
@@ -211,6 +214,7 @@ export function SignalChainPanel() {
     const rawEvents = useWorkspaceStore((s) => s.rawEvents);
     const adventures = useWorkspaceStore((s) => s.adventures);
     const entities = useWorkspaceStore((s) => s.entities);
+    const dungeon = useWorkspaceStore((s) => s.dungeon);
     const filters = useWorkspaceStore((s) => s.filters);
     const draftFilters = useWorkspaceStore((s) => s.draftFilters);
     const selectedId = useWorkspaceStore((s) => s.selectedItemId);
@@ -340,7 +344,7 @@ export function SignalChainPanel() {
         let disposed = false;
         setStatus('loading');
         // @ts-ignore -- the query string hides the module's path from the type checker
-        import('../../lib/twin/twinScene.js?v=1')
+        import('../../lib/twin/twinScene.js?v=3')
             .then(({ TwinScene }) => {
                 if (disposed || !hostRef.current) return;
                 sceneRef.current = new TwinScene(hostRef.current, {
@@ -351,6 +355,9 @@ export function SignalChainPanel() {
                     onCommand: runCommand,
                     onRing: toggleRing,
                     onLens: turnLens,
+                    // the Dungeon's doors: open the panel on a room; log a run from a door's label
+                    onRoom: (/** @type {string} */ id) => { const s = useWorkspaceStore.getState(); s.setDungeonRoom(id); s.showPanel('dungeon'); },
+                    onLog: (/** @type {string} */ drillId, /** @type {Record<string, any>} */ body) => useWorkspaceStore.getState().dungeonCall('POST', '/runs', { drill_id: drillId, ...body }),
                 });
                 setStatus('ready');
             })
@@ -365,6 +372,25 @@ export function SignalChainPanel() {
         };
     }, [view]);
 
+    // the Dungeon under the floor: each room's door, its torch as hot as its runs in the favor window
+    const below = useMemo(() => {
+        const t = Date.now(), color = (/** @type {import('../../lib/dungeon.js').Room} */ r) => (r.deity ? entityColor(r.deity.id) : SKILL_BRANCHES.root.color);
+        const drills = new Map(dungeon.drills.map((d) => [d.id, d]));
+        const rooms = roomsOf(entities, dungeon).map((r) => { const mine = runsOf(dungeon, r.drills); return { r, mine, n: mine.filter((x) => inWindow(x, t)).length }; });
+        const max = Math.max(1, ...rooms.map((x) => x.n));
+        const newest = [...dungeon.runs].sort((a, b) => (a.created_at ?? a.at).localeCompare(b.created_at ?? b.at)).at(-1);
+        const home = newest ? rooms.find((x) => x.r.drills.some((d) => d.id === newest.drill_id)) : null;
+        return {
+            rooms: rooms.map(({ r, mine, n }) => ({
+                id: r.id, name: r.name, color: color(r), dormant: r.dormant, form: r.deity?.details.form ?? null, heat: n / max, deity: Boolean(r.deity),
+                drills: r.drills.map((d) => ({ id: d.id, name: d.name, kind: d.kind })), xp: xpOf(mine, drills), recent: n, favor: r.deity ? practiceFavor(r.id, dungeon, t) : 0,
+            })),
+            runs: dungeon.runs.length, latest: home ? color(home.r) : null,
+            depths: DEPTHS.map((d) => ({ label: d.label, hint: d.hint, color: d.color })), window: FAVOR_WINDOW_DAYS,
+            xp: xpOf(dungeon.runs, drills), streak: streakOf(dungeon.runs, t),
+        };
+    }, [entities, dungeon]);
+
     // feed the scene; the first time, replay the latest moves so it doesn't open frozen
     const replayed = useRef(false);
     useEffect(() => {
@@ -375,11 +401,11 @@ export function SignalChainPanel() {
         const accents = Object.fromEntries(nodes.filter((n) => n.kind === 'harvester').map((n) => [n.id, sourceColor(n.label)]));
         scene.update({
             nodes, pipes, levels: model.levels, codex: model.codex, flows: routed.byPipe, colors, accents, sources, io,
-            assayable: canAssay, centrifugeBySource, stageFilter, light, packetStyle, fresh,
+            assayable: canAssay, centrifugeBySource, stageFilter, light, packetStyle, fresh, dungeon: below,
         });
         scene.play(transitions, { replay: !replayed.current });
         replayed.current = true;
-    }, [status, nodes, pipes, model, routed, sources, io, canAssay, centrifugeBySource, transitions, stageFilter, light, packetStyle, fresh]);
+    }, [status, nodes, pipes, model, routed, sources, io, canAssay, centrifugeBySource, transitions, stageFilter, light, packetStyle, fresh, below]);
 
     useEffect(() => {
         if (status === 'ready') sceneRef.current?.setSelection(selection.nodeId, selection.color);
