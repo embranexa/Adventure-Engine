@@ -400,9 +400,12 @@ type FeedMessage = FeedMessages[keyof FeedMessages];
 
 // --- the Dungeon (backend/services/dungeon.py; scoring in js/lib/dungeon.js) ---
 /** A repeatable action in a room: a deity's id, or 'health'. */
-interface Drill { id: string; room: string; name: string; kind: 'ladder' | 'tally'; unit: string | null; skills: string[]; created_at: string | null }
-/** One time a drill was done. Ladder: `depth` (0 balked ... 5 allied), its changes in `steps`. Tally: `amount`. */
-interface DungeonRun { id: string; drill_id: string; at: string; depth: number | null; amount: number | null; note: string | null; player_id: string | null; created_at: string | null; steps: { at: string; from: number | null; to: number }[] }
+/** A ward (`vow`, kept `since`) is a vow to abstain. */
+interface Drill { id: string; room: string; name: string; kind: 'ladder' | 'tally' | 'ward'; unit: string | null; skills: string[]; vow?: string | null; since?: string | null; created_at: string | null }
+/** A ward run's reflection: what led to it and what it did (backend.db.models.WARD_TEXTS). */
+interface WardReflection { triggers?: string[]; other?: string; intensity?: number; shadow?: Archetype; where?: string; with?: string; before?: string; after?: string; next?: string }
+/** One time a drill was done. Ladder: `depth` (0 balked ... 5 allied), its changes in `steps`. Tally: `amount`. Ward: `outcome`, `reflection`. */
+interface DungeonRun { id: string; drill_id: string; at: string; depth: number | null; amount: number | null; outcome?: 'held' | 'broke' | null; reflection?: WardReflection | null; note: string | null; player_id: string | null; created_at: string | null; steps: { at: string; from: number | null; to: number }[] }
 interface DungeonState { drills: Drill[]; runs: DungeonRun[] }
 
 interface FeedStatus {
