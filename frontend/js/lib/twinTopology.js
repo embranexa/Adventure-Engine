@@ -9,8 +9,8 @@
 
 import { MAIN_ROUTE, PHASE_NODES, PHASE_STAGES } from '../lifecycle.js';
 
-/** @typedef {'net' | 'core' | 'sanctum' | 'viewer'} TwinZone */
-/** @typedef {'harvester' | 'processor' | 'vessel' | 'dynamo' | 'cabinet' | 'viewer'} TwinKind */
+/** @typedef {'net' | 'core' | 'sanctum' | 'viewer' | 'dungeon'} TwinZone */
+/** @typedef {'harvester' | 'processor' | 'vessel' | 'dynamo' | 'cabinet' | 'viewer' | 'well'} TwinKind */
 /**
  * @typedef {object} TwinNode
  * @property {string} id
@@ -48,6 +48,8 @@ export const INVENTORY = 'inventory';
 export const AGORA = 'agora';
 export const PANTHEON = 'pantheon';
 export const MASTERY = 'mastery';
+/** Under the floor in front of the Arena: a well, not a machine (twin/dungeon.js); no pipes. */
+export const DUNGEON = 'dungeon';
 /** The Sanctum: machines for what isn't primary matter, left to right. They have no pipes yet. */
 export const SANCTUM = [CODEX, COHORT, INVENTORY, AGORA, PANTHEON, MASTERY];
 /** Fills in what specimens lack, one by one, and returns them to the Centrifuge as ore. */
@@ -108,7 +110,8 @@ export function twinNodes(sourceNames) {
         node({ id: INVENTORY, label: 'Inventory', zone: 'sanctum', kind: 'cabinet', action: { panel: 'inventory' } }),
         node({ id: AGORA, label: 'Agora', zone: 'sanctum', kind: 'cabinet', action: { panel: 'agora' } }),
         node({ id: PANTHEON, label: 'Pantheon', zone: 'sanctum', kind: 'cabinet', action: { panel: 'pantheon' } }),
-        node({ id: MASTERY, label: 'Mastery', zone: 'sanctum', kind: 'cabinet', locked: true }),
+        node({ id: MASTERY, label: 'Mastery', zone: 'sanctum', kind: 'cabinet', action: { panel: 'mastery' } }),
+        node({ id: DUNGEON, label: 'Dungeon', zone: 'dungeon', kind: 'well', action: { panel: 'dungeon' } }),
         node({ id: 'nexus', label: 'Nexus', zone: 'viewer', kind: 'viewer', action: { panel: 'classifier', mode: 'adventures' } }),
         node({ id: 'atlas', label: 'Atlas', zone: 'viewer', kind: 'viewer', action: { panel: 'map' } }),
         node({ id: 'calendar', label: 'Calendar', zone: 'viewer', kind: 'viewer', action: { panel: 'calendar' } }),

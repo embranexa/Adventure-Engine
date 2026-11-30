@@ -27,7 +27,7 @@ from sqlalchemy import delete, select
 
 from backend.db.base import SessionLocal, utcnow
 from backend.db.models import (
-    AFFINITY_TYPES, ARCHETYPES, ASPECTS, DEITY_FORMS, ATTRIBUTES, CODEX_NODE, GEO_ENTITY_TYPES, ENTITY_TYPES, PHASE_NODES, STEWARD_TYPES, UNLINKABLE_TYPES, WHEN_WHERE_TYPES,
+    AFFINITY_TYPES, ARCHETYPES, ASPECTS, SKILL_BRANCHES, DEITY_FORMS, ATTRIBUTES, CODEX_NODE, GEO_ENTITY_TYPES, ENTITY_TYPES, PHASE_NODES, STEWARD_TYPES, UNLINKABLE_TYPES, WHEN_WHERE_TYPES,
     AdventureEntity, Entity, EntityLink, PartyLog, Steward,
 )
 from backend.db.queries import list_adventures, get_entity, list_entities
@@ -42,6 +42,14 @@ LOCATION = ("address", "city", "lat", "lon")
 
 class InvalidEntity(Exception):
     pass
+
+
+def _is_uuid(value: str) -> bool:
+    try:
+        uuid.UUID(value)
+    except ValueError:
+        return False
+    return True
 
 
 def _text(field: str, value: Any, limit: int) -> str | None:
@@ -61,10 +69,28 @@ def _detail(entity_type: str, key: str, value: Any) -> Any:
         if not isinstance(value, list) or len(value) > 2 or any(v not in ATTRIBUTES for v in value):
             raise InvalidEntity(f"a skill has up to two attributes of {', '.join(ATTRIBUTES)}")
         return list(dict.fromkeys(value))
+    if entity_type == "skill" and key == "branch":
+        if value not in (None, "", *SKILL_BRANCHES):
+            raise InvalidEntity(f"branch must be one of {', '.join(SKILL_BRANCHES)}")
+        return value or None
+    if entity_type == "skill" and key == "school":
+        return _text("school", value, 60)
+    if (entity_type, key) in (("skill", "requires"), ("spell", "skills")):
+        if value in (None, []):
+            return None
+        if not isinstance(value, list) or len(value) > 24 or not all(isinstance(v, str) and _is_uuid(v) for v in value):
+            raise InvalidEntity(f"{key} is a list of skill ids")
+        return list(dict.fromkeys(value))
     if entity_type == "deity" and key == "form":
         if value not in (None, "", *DEITY_FORMS):
             raise InvalidEntity(f"form must be one of {', '.join(DEITY_FORMS)}")
         return value or None
+    if entity_type == "deity" and key == "patrons":
+        if value in (None, []):
+            return None
+        if not isinstance(value, list) or any(v not in ARCHETYPES for v in value):
+            raise InvalidEntity(f"patrons are archetype ids: {', '.join(ARCHETYPES)}")
+        return [a for a in ARCHETYPES if a in value]
     if entity_type == "deity" and key == "demand":
         if value is None:
             return None

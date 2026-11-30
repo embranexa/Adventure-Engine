@@ -14,7 +14,7 @@ const over = (g, f) => { g.save(); g.globalCompositeOperation = 'destination-out
 /** @type {Record<Archetype, (g: G) => void>} */
 const RUNES = {
     // protects: a whole shield, and a star kept behind it
-    paladin(g) {
+    vanguard(g) {
         curve(g, 'M0 -44 C14 -34 28 -31 40 -31 C41 2 30 30 0 47 C-30 30 -41 2 -40 -31 C-28 -31 -14 -34 0 -44 Z');
         curve(g, 'M0 -31 C10 -24 19 -22 28 -21 C28 2 20 21 0 33 C-20 21 -28 2 -28 -21 C-19 -22 -10 -24 0 -31 Z');
         solid(g, [[0, -17], [4, -3], [15, 1], [4, 5], [0, 19], [-4, 5], [-15, 1], [-4, -3]]);
@@ -67,7 +67,7 @@ const RUNES = {
         both(g, () => { line(g, [[26, -30], [34, -42]]); line(g, [[40, -26], [48, -34]]); });
     },
     // restores (heart): a heart with a flame in it, two leaves growing from it
-    druid(g) {
+    shaman(g) {
         curve(g, 'M0 46 C-28 24 -40 8 -36 -8 C-32 -24 -8 -24 0 -6 C8 -24 32 -24 36 -8 C40 8 28 24 0 46 Z');
         curve(g, 'M0 2 C9 12 11 19 8 25 C4 31 -4 31 -8 25 C-11 19 -9 12 0 2 Z');
         line(g, [[0, -8], [0, -30]]);
@@ -82,7 +82,7 @@ const RUNES = {
         ring(g, 0, -40, 5, true);
     },
     // leads: a spearhead, the ranks behind it
-    vanguard(g) {
+    paladin(g) {
         solid(g, [[0, -48], [17, -16], [0, -24], [-17, -16]]);
         for (const [y, w] of [[0, 24], [19, 33], [38, 42]]) line(g, [[-w, y + w * 0.34], [0, y - 8], [w, y + w * 0.34]]);
     },
@@ -107,7 +107,7 @@ const RUNES = {
  *  @type {Partial<Record<Archetype, (g: G) => void>>} */
 const SHADOW_RUNES = {
     // destroys: a spear through a shield, the shield in two
-    paladin(g) {
+    vanguard(g) {
         for (const f of [-1, 1]) {
             g.save(); g.translate(f * 7, 5); g.rotate(f * 0.14);
             curve(g, f < 0 ? 'M-4 -30 C-26 -28 -38 -12 -36 6 C-34 24 -18 36 -2 38 L-10 24 L-1 12 L-11 0 L-2 -14 Z' : 'M4 -30 C26 -28 38 -12 36 6 C34 24 18 36 2 38 L-4 25 L6 13 L-3 1 L7 -13 Z');

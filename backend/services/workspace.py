@@ -81,6 +81,14 @@ PANELS_METADATA = {
         "id": "pantheon", "kind": "pantheon", "icon": "temple",
         "name": "Pantheon", "question": "for whom", "flow": ["demand", "favor"],
     },
+    "dungeon": {
+        "id": "dungeon", "kind": "dungeon", "icon": "stairs",
+        "name": "Dungeon", "question": "how often", "flow": ["drill", "experience"],
+    },
+    "mastery": {
+        "id": "mastery", "kind": "mastery", "icon": "tree",
+        "name": "Mastery", "question": "how", "flow": ["skill", "play"],
+    },
     "necropolis": {
         "id": "necropolis", "kind": "necropolis", "icon": "tomb",
         "name": "Necropolis", "question": "why not", "flow": ["matter", "vestige"],

@@ -18,17 +18,20 @@ const both = (/** @type {G} */ g, /** @type {() => void} */ f) => { f(); g.save(
 /** Emblems, drawn within about 120 of the origin; fills are the dark ground, so parts overlap cleanly.
  *  @type {Record<Archetype, (g: G) => void>} */
 const EMBLEMS = {
-    vanguard(g) {
+    paladin(g) {
         both(g, () => { for (let i = 5; i >= 0; i--) curve(g, `M6 ${-26 + i * 9} C40 ${-62 + i * 13} 78 ${-76 + i * 18} ${116 - i * 13} ${-70 + i * 22} C92 ${-44 + i * 17} 50 ${-20 + i * 11} 6 ${-10 + i * 8} Z`, true); });
         path(g, [[-10, -118], [26, -118], [8, -36], [34, -36], [-22, 120], [-6, 6], [-32, 6]], true, true);
         both(g, () => { for (let i = 0; i < 6; i++) { g.save(); g.translate(30 + i * 13, 102 - i * 15); g.rotate(-0.8 - i * 0.08); g.beginPath(); g.ellipse(0, 0, 15, 5.5, 0, 0, TAU); g.fill(); g.stroke(); g.restore(); } });
     },
-    bard(g) {
-        for (let i = 0; i < 24; i++) { const a = (i / 24) * TAU, r = i % 2 ? 100 : 118; path(g, [[Math.cos(a - 0.05) * 78, Math.sin(a - 0.05) * 78], [Math.cos(a) * r, Math.sin(a) * r], [Math.cos(a + 0.05) * 78, Math.sin(a + 0.05) * 78]]); }
-        circle(g, 0, 0, 74, true);
-        both(g, () => curve(g, 'M0 58 C46 54 56 18 34 -8 C22 -26 34 -46 54 -50 C42 -58 18 -50 20 -22 C22 4 40 22 20 38 L0 44', true));
-        path(g, [[-30, -34], [30, -34]]); path(g, [[-30, -28], [30, -28]]);
-        for (let i = -2; i <= 2; i++) path(g, [[i * 8, -28], [i * 6, 44]]);
+    bard(g) {   // Bacchus's thyrsus, ivy and grapes, behind the mask
+        path(g, [[-4, -70], [-4, 118], [4, 118], [4, -70]], true, true);
+        curve(g, 'M0 -122 C16 -110 20 -88 12 -70 L-12 -70 C-20 -88 -16 -110 0 -122 Z', true);
+        for (const y of [-108, -96, -84]) curve(g, `M-13 ${y + 8} Q0 ${y} 13 ${y + 8}`);
+        both(g, () => { for (const y of [-58, 84, 104]) { g.save(); g.translate(6, y); g.rotate(-0.6); curve(g, 'M0 0 C8 -12 22 -10 26 0 C22 10 8 12 0 0 Z', true); g.restore(); } });
+        both(g, () => { path(g, [[50, -52], [58, -66]]); for (const [x, y] of [[50, -42], [62, -36], [46, -30], [58, -24], [52, -12]]) circle(g, x, y, 6.5, true); });
+        curve(g, 'M0 -44 C34 -46 56 -34 56 -6 C56 30 34 62 0 68 C-34 62 -56 30 -56 -6 C-56 -34 -34 -46 0 -44 Z', true);
+        both(g, () => { curve(g, 'M12 -8 C18 -20 36 -20 42 -8 C36 -2 18 -2 12 -8 Z', true); curve(g, 'M10 -24 C20 -32 34 -32 44 -26'); });
+        curve(g, 'M-26 28 C-14 50 14 50 26 28 C14 38 -14 38 -26 28 Z', true);
     },
     enchanter(g) {
         for (let i = 0; i < 11; i++) { const a = Math.PI + 0.16 + (i / 10) * (Math.PI - 0.32), b = a + 0.283, r = 112; g.beginPath(); g.moveTo(0, 74); g.lineTo(Math.cos(a) * r, 50 + Math.sin(a) * r * 1.35); g.quadraticCurveTo(Math.cos((a + b) / 2) * (r + 16), 50 + Math.sin((a + b) / 2) * (r + 16) * 1.35, Math.cos(b) * r, 50 + Math.sin(b) * r * 1.35); g.closePath(); if (i < 10) { g.fill(); g.stroke(); } }
@@ -36,7 +39,7 @@ const EMBLEMS = {
         curve(g, 'M0 54 C-46 20 -40 -26 -14 -22 C-4 -20 0 -10 0 -4 C0 -10 4 -20 14 -22 C40 -26 46 20 0 54 Z', true);
         circle(g, 0, -62, 7, true);
     },
-    paladin(g) {
+    vanguard(g) {
         for (const s of [1, -1]) { g.save(); g.rotate(s * 0.6); path(g, [[0, 118], [0, -92]]); path(g, [[-9, -84], [0, -122], [9, -84], [0, -74]], true, true); g.restore(); }
         circle(g, 0, 8, 66, true); circle(g, 0, 8, 56); circle(g, 0, 8, 22);
         for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; path(g, [[Math.cos(a) * 22, 8 + Math.sin(a) * 22], [Math.cos(a + 0.26) * 40, 8 + Math.sin(a + 0.26) * 40], [Math.cos(a) * 56, 8 + Math.sin(a) * 56]]); }
@@ -56,11 +59,17 @@ const EMBLEMS = {
         both(g, () => curve(g, 'M0 -48 C40 -48 46 -70 44 -100 L54 -84 L44 -122 L32 -86 L38 -92 C38 -72 30 -60 5 -60', true));
         path(g, [[-10, -92], [0, -126], [10, -92], [0, -80]], true, true);
     },
-    cleric(g) {
-        for (let i = 0; i < 13; i++) { const a = Math.PI + 0.1 + (i / 12) * (Math.PI - 0.2), r = i % 2 ? 90 : 112, x = Math.cos(a) * r, y = 40 + Math.sin(a) * r * 1.2; path(g, [[0, 44], [x, y]]); g.save(); g.translate(x, y); g.rotate(a + Math.PI / 2); g.beginPath(); g.ellipse(0, 0, 10, 15, 0, 0, TAU); g.fill(); g.stroke(); circle(g, 0, 2, 5); circle(g, 0, 2, 1.5); g.restore(); }
-        curve(g, 'M0 -34 C-10 -34 -14 -22 -8 -14 C-12 6 -34 28 -26 62 C-18 92 18 92 26 62 C34 28 12 6 8 -14 C14 -22 10 -34 0 -34 Z', true);
-        path(g, [[-6, -24], [-2, -14], [2, -24]]); for (const x of [-8, 0, 8]) { path(g, [[x * 0.4, -34], [x, -50]]); circle(g, x, -53, 3, true); }
-        path(g, [[-10, 84], [-14, 112]]); path(g, [[10, 84], [14, 112]]);
+    cleric(g) {   // Concordia's clasped hands within the circle
+        circle(g, 0, 0, 108); circle(g, 0, 0, 99);
+        for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; circle(g, Math.cos(a) * 103.5, Math.sin(a) * 103.5, 2.5, true); }
+        both(g, () => {
+            path(g, [[124, 50], [40, -6], [22, 20], [108, 82]], true, true);
+            for (const t of [0.42, 0.5]) path(g, [[40 + t * 84, -6 + t * 56], [22 + t * 86, 20 + t * 62]]);
+        });
+        curve(g, 'M-38 -8 C-24 -32 24 -32 38 -8 C44 8 30 28 0 30 C-30 28 -44 8 -38 -8 Z', true);
+        for (let i = 0; i < 4; i++) curve(g, `M${-15 + i * 10} -24 C${-11 + i * 10} -10 ${-11 + i * 10} 6 ${-15 + i * 10} 20`);
+        curve(g, 'M-34 -10 C-24 -28 -6 -30 6 -22');
+        path(g, [[0, -76], [6, -60], [22, -56], [6, -52], [0, -36], [-6, -52], [-22, -56], [-6, -60]], true, true);
     },
     merchant(g) {
         both(g, () => { for (let i = 0; i < 4; i++) curve(g, `M6 ${-70 + i * 9} C50 ${-104 + i * 12} 84 ${-100 + i * 14} ${112 - i * 16} ${-84 + i * 14} C80 ${-70 + i * 10} 44 ${-66 + i * 10} 6 ${-62 + i * 9} Z`, true); });
@@ -83,21 +92,27 @@ const EMBLEMS = {
         for (let r = 0; r < 4; r++) for (let i = -2 + (r % 2) / 2; i <= 2; i++) curve(g, `M${i * 12 - 6} ${4 + r * 17} Q${i * 12} ${16 + r * 17} ${i * 12 + 6} ${4 + r * 17}`);
         path(g, [[-90, 100], [90, 100]]); both(g, () => { for (const x of [8, 14, 20]) path(g, [[x, 88], [x, 104]]); });
     },
-    druid(g) {
-        curve(g, 'M0 -116 C30 -70 54 -50 46 -10 C42 18 22 30 0 30 C-22 30 -42 18 -46 -10 C-50 -36 -26 -44 -18 -74 C-8 -62 -8 -52 -4 -42 C6 -62 6 -88 0 -116 Z', true);
-        curve(g, 'M0 -44 C16 -20 24 -10 20 6 C16 20 6 24 0 24 C-6 24 -16 20 -20 6 C-24 -10 -8 -20 0 -44 Z', true);
-        curve(g, 'M-78 34 L78 34 C74 66 44 78 0 78 C-44 78 -74 66 -78 34 Z', true); path(g, [[-84, 26], [84, 26], [84, 36], [-84, 36]], true, true);
-        for (const x of [-48, -16, 16, 48]) curve(g, `M${x - 12} 46 Q${x} 66 ${x + 12} 46`);
-        path(g, [[-20, 78], [-32, 112], [32, 112], [20, 78]], true, true);
+    shaman(g) {   // Apollo's laurel round a healing bowl, steam rising to the sun
+        both(g, () => {
+            g.beginPath(); g.arc(0, 0, 102, -1.05, 1.62); g.stroke();
+            for (let i = 0; i < 9; i++) { const a = -1.0 + i * 0.32; for (const k of [-1, 1]) { g.save(); g.translate(Math.cos(a) * (102 + k * 10), Math.sin(a) * (102 + k * 10)); g.rotate(a + k * 0.45); g.beginPath(); g.ellipse(0, 0, 6, 15, 0, 0, TAU); g.fill(); g.stroke(); g.restore(); } }
+        });
+        circle(g, 0, 104, 6, true);
+        for (const x of [-24, 0, 24]) curve(g, `M${x} -6 C${x - 14} -24 ${x + 14} -38 ${x} -56 C${x - 12} -70 ${x + 8} -80 ${x} -86`);
+        circle(g, 0, -100, 10, true); for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; path(g, [[Math.cos(a) * 14, -100 + Math.sin(a) * 14], [Math.cos(a) * 20, -100 + Math.sin(a) * 20]]); }
+        curve(g, 'M-58 6 C-54 46 -30 60 0 60 C30 60 54 46 58 6 Z', true); path(g, [[-66, 0], [66, 0], [66, 8], [-66, 8]], true, true);
+        path(g, [[-14, 60], [-22, 76], [22, 76], [14, 60]], true, true);
+        for (const x of [-30, 0, 30]) curve(g, `M${x - 10} 18 Q${x} 34 ${x + 10} 18`);
     },
-    templar(g) {
-        path(g, [[-4, -70], [-4, 112], [4, 112], [4, -70]], true, true);
-        curve(g, 'M-34 -122 C-38 -86 -24 -76 0 -74 C24 -76 38 -86 34 -122 L26 -106 C27 -90 18 -84 0 -84 C-18 -84 -27 -90 -26 -106 Z', true);
-        curve(g, 'M-92 -36 C-60 -52 -30 -44 0 -46 C30 -44 60 -52 92 -36'); circle(g, 0, -46, 8, true);
-        both(g, () => { path(g, [[92, -36], [64, 34]]); path(g, [[92, -36], [116, 34]]); curve(g, 'M58 34 L122 34 C118 60 62 60 58 34 Z', true); });
-        for (const [x, y] of [[80, 26], [94, 22], [104, 28]]) circle(g, x, y, 7, true);
-        path(g, [[-108, 30], [-108, 4], [-74, 4], [-74, 30]], true, true); for (const y of [11, 17, 23]) path(g, [[-102, y], [-80, y]]);
-        curve(g, 'M-34 112 L34 112 L26 98 L-26 98 Z', true);
+    templar(g) {   // Fides's key, and the seal on the pact
+        path(g, [[-5, -48], [-5, 114], [5, 114], [5, -48]], true, true);
+        path(g, [[5, 80], [36, 80], [36, 92], [22, 92], [22, 100], [36, 100], [36, 114], [5, 114]], true, true);
+        circle(g, 0, -82, 36, true); circle(g, 0, -82, 26);
+        for (const [x, y] of [[0, -93], [11, -82], [0, -71], [-11, -82]]) circle(g, x, y, 9);
+        both(g, () => curve(g, 'M8 40 L44 116 L30 108 L22 120 L-4 52 Z', true));
+        g.beginPath(); for (let i = 0; i <= 28; i++) { const a = (i / 28) * TAU, r = 46 + (i % 2 ? 3 : -2); g.lineTo(Math.cos(a) * r, 18 + Math.sin(a) * r); } g.closePath(); g.fill(); g.stroke();
+        circle(g, 0, 18, 33);
+        path(g, [[0, -6], [6, 12], [24, 18], [6, 24], [0, 42], [-6, 24], [-24, 18], [-6, 12]], true, true);
     },
 };
 
@@ -156,7 +171,7 @@ export function drawParagonCard(canvas, id, aspect) {
     g.beginPath(); g.moveTo(44, 566); g.lineTo(W - 44, 566); g.moveTo(44, 570); g.lineTo(W - 44, 570); g.stroke();
     g.fillStyle = '#f6efe0'; g.font = '600 52px "Saira Condensed", sans-serif'; g.letterSpacing = '8px'; g.fillText(name.label.toUpperCase(), cx + 4, 612);
     g.fillStyle = '#e9dcc0'; g.font = 'italic 500 27px "Saira Condensed", sans-serif'; g.letterSpacing = '3px'; g.fillText(name.verb, cx + 2, 654);
-    g.fillStyle = d.color; g.font = '500 20px "Saira Condensed", sans-serif'; g.letterSpacing = '3px'; g.fillText(`${a.paragon.toUpperCase()}  ·  ${ORDERS[a.order].label.toUpperCase()}`, cx + 2, 688);
+    g.fillStyle = d.color; g.font = '500 20px "Saira Condensed", sans-serif'; g.letterSpacing = '3px'; g.fillText(`${a.patron.toUpperCase()}  ·  ${ORDERS[a.order].label.toUpperCase()}`, cx + 2, 688);
     g.fillStyle = '#a9a496'; g.letterSpacing = '1px'; g.font = '500 17px "Saira Condensed", sans-serif'; g.fillText(`${a.organ}  ·  ${a.medium}`, cx, 716);
     g.letterSpacing = '0px';
 }

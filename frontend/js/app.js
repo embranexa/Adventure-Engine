@@ -4,7 +4,7 @@ import { html } from './html.js';
 import { useWorkspaceStore, collectMountedPanels, dockedTree } from './store.js';
 import { DockNode } from './components/DockNode.js';
 import { ModeSwitch } from './components/ModeSwitch.js';
-import { MatterGauge } from './components/MatterGauge.js';
+import { Oracle } from './components/Oracle.js';
 import { Abyss, WORLDS, saveWorld, savedWorld } from './components/Abyss.js';
 import { Sigil } from './components/PanelTitle.js';
 import { LayoutMenu } from './components/LayoutMenu.js';
@@ -96,12 +96,12 @@ function App() {
                 `}
                 <select className="btn ghost window-select" aria-label="The world outside the window" title="The world outside the window"
                     value=${world} onChange=${(e) => { setWorld(e.target.value); saveWorld(e.target.value); }}>
-                    ${WORLDS.map((w) => html`<option key=${w.key} value=${w.key}>◐ ${w.label}</option>`)}
+                    ${[...new Set(WORLDS.map((w) => w.group))].map((g) => html`<optgroup key=${g} label=${g}>${WORLDS.filter((w) => w.group === g).map((w) => html`<option key=${w.key} value=${w.key}>◐ ${w.label}</option>`)}</optgroup>`)}
                 </select>
                 <${LayoutMenu} />
                 <button className="btn ghost" onClick=${resetWorkspace}>Reset layout</button>
             </header>
-            <${MatterGauge} />
+            <${Oracle} />
 
             <main className="dock-root">
                 ${docked

@@ -95,6 +95,7 @@ function ParagonSheet({ id, aspect, players, onPlayer, onFlip }) {
     const [error, setError] = useState(/** @type {string | null} */ (null));
     const dark = aspect === 'exploitative', f = dark ? SHADOWS[id] : null;
     const a = ARCHETYPES[id], d = PARAGONS[id], order = ORDERS[a.order];
+    const deities = entities.filter((e) => e.type === 'deity' && e.details.patrons?.includes(id));
     const skills = (notes?.skills ?? []).filter((s) => entities.some((e) => e.id === s));
     const linked = new Set(skills.map((s) => entities.find((e) => e.id === s)?.name.toLowerCase()));
     const suggested = d.skills.filter((s) => !linked.has(s.toLowerCase()));
@@ -111,11 +112,20 @@ function ParagonSheet({ id, aspect, players, onPlayer, onFlip }) {
         <section className="nec-pane" style=${{ '--c': dark ? ASPECTS.exploitative.color : d.color }}>
             <h3>${dark ? html`<i className="pl-rev">${a.glyph}</i>` : a.glyph} ${(f ?? a).label} <em className="paragon-verb">${(f ?? a).verb}</em></h3>
             <dl className="paragon-facts">
-                <dt>Paragon</dt><dd>${a.paragon}</dd><dt>Order</dt><dd>${order.label}: ${order.is}</dd>
+                <dt>Patron</dt><dd>${a.patron}</dd><dt>Order</dt><dd>${order.label}: ${order.is}</dd>
                 <dt>Organ</dt><dd>${a.organ}</dd><dt>Medium</dt><dd>${a.medium}</dd>
-                <dt>Operator</dt><dd>${(f ?? a).operator}</dd><dt>Variants</dt><dd>${(f ?? d).variants}</dd>
+                <dt>Animal</dt><dd>${(f ?? a).animal}</dd><dt title="Its effect on the party">Emotion</dt><dd>${(f ?? a).emotion}</dd>
+                <dt>Operators</dt><dd>${(f ?? a).operator}</dd><dt>Variants</dt><dd>${(f ?? d).variants}</dd>
                 <dt>Characters</dt><dd>${(f ?? d).characters}</dd>
                 <dt>Attributes</dt><dd>${a.attributes.map((x) => html`<span key=${x} className="paragon-attr" title=${ATTRIBUTES[x].hint}>❖ ${ATTRIBUTES[x].label}</span>`)}</dd>
+            </dl>
+            <h4>${a.glyph} ${a.patron}</h4>
+            <dl className="paragon-facts">
+                <dt>Sector</dt><dd>${d.sector}</dd>
+                ${d.company && html`<dt>Company</dt><dd>${d.company}</dd>`}
+                <dt>Games</dt><dd>${d.games}</dd>
+                <dt title="Codex deities this patron watches over (set in the Pantheon)">Deities</dt>
+                <dd>${deities.length ? deities.map((e) => html`<span key=${e.id} className="paragon-attr" style=${{ color: entityColor(e.id) }}>⟁ ${e.name}</span>`) : html`<span className="nec-dim">None yet</span>`}</dd>
             </dl>
             ${f && html`<p className="cpx-bio">${f.description}</p>`}
             ${!f && html`

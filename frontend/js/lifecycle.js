@@ -118,25 +118,33 @@ export const ORDERS = {
     ethos:  { label: 'Ethos',  is: 'character', color: '#f0d490' },
 };
 
+/** Where a skill sits in Mastery's tree: health at the root, then the orders (backend.db.models.SKILL_BRANCHES). @type {Record<SkillBranch, { label: string, is: string, color: string }>} */
+export const SKILL_BRANCHES = {
+    root: { label: 'Root', is: 'health', color: '#9fe0a8' },
+    ...ORDERS,
+};
+
 /**
  * What a player can be: one archetype, or none. `verb`: what they do ("leads"); `organ`: their
- * part of the one body a party makes; `medium`: what they work on, outside themselves. The
- * paragon is only a label, not a Codex deity. Same ids in backend/db/models.py.
- * @type {Record<Archetype, { label: string, order: Order, paragon: string, glyph: string, verb: string, organ: string, operator: string, medium: string, attributes: [Attribute, Attribute] }>}
+ * part of the one body a party makes; `medium`: what they work on, outside themselves;
+ * `emotion`: the effect they have on their party. `patron`: the one Roman deity who governs the
+ * archetype, both its aspects (only a label: the Codex's deities link to patrons by archetype id).
+ * Same ids in backend/db/models.py.
+ * @type {Record<Archetype, { label: string, order: Order, patron: string, glyph: string, verb: string, organ: string, operator: string, medium: string, attributes: [Attribute, Attribute], animal: string, emotion: string }>}
  */
 export const ARCHETYPES = {
-    paladin: { label: 'Paladin', order: 'kratos', paragon: 'Mars', glyph: '♂', verb: 'protects', organ: 'Muscle', operator: 'Athlete, fighter, security', medium: 'Impact', attributes: ['strength', 'resolve'] },
-    artificer: { label: 'Artificer', order: 'kratos', paragon: 'Vulcan', glyph: '⚒', verb: 'builds', organ: 'Hands', operator: 'Engineer, designer, maker, repair tech', medium: 'Matter', attributes: ['intellect', 'dexterity'] },
-    mariner: { label: 'Mariner', order: 'kratos', paragon: 'Neptune', glyph: '♆', verb: 'transports', organ: 'Blood', operator: 'Driver, set builder, stagehand', medium: 'Space', attributes: ['strength', 'endurance'] },
-    wizard: { label: 'Wizard', order: 'logos', paragon: 'Minerva', glyph: '⚴', verb: 'weaves', organ: 'Brain', operator: 'Strategist, tactician, researcher, planner', medium: 'Information', attributes: ['intellect', 'resolve'] },
-    ranger: { label: 'Ranger', order: 'logos', paragon: 'Diana', glyph: '☽', verb: 'discovers', organ: 'Eyes', operator: 'Scout, detective, spy, investigator, hacker', medium: 'Secrets', attributes: ['dexterity', 'perception'] },
-    merchant: { label: 'Merchant', order: 'logos', paragon: 'Mercury', glyph: '☿', verb: 'exchanges', organ: 'Glands', operator: 'Broker, producer, sourcer, logistician', medium: 'Value', attributes: ['charisma', 'intellect'] },
-    enchanter: { label: 'Enchanter', order: 'pathos', paragon: 'Venus', glyph: '♀', verb: 'attracts', organ: 'Loins', operator: 'Marketer, salesperson, promoter', medium: 'Desire', attributes: ['charisma', 'empathy'] },
-    druid: { label: 'Druid', order: 'pathos', paragon: 'Vesta', glyph: '⚶', verb: 'restores', organ: 'Heart', operator: 'Host, caretaker, medic, site keeper', medium: 'Morale', attributes: ['empathy', 'endurance'] },
-    bard: { label: 'Bard', order: 'pathos', paragon: 'Apollo', glyph: '☀', verb: 'captivates', organ: 'Voice', operator: 'Performer, artist, musician, comedian, dancer, videographer', medium: 'Attention', attributes: ['charisma', 'dexterity'] },
-    vanguard: { label: 'Vanguard', order: 'ethos', paragon: 'Jupiter', glyph: '♃', verb: 'leads', organ: 'Spine', operator: 'Leader, captain, manager, director, organizer', medium: 'Momentum', attributes: ['resolve', 'charisma'] },
-    templar: { label: 'Templar', order: 'ethos', paragon: 'Pluto', glyph: '♇', verb: 'binds', organ: 'Ligament', operator: 'Lawyer, judge, accountant, permit runner, grant writer', medium: 'Obligation', attributes: ['perception', 'resolve'] },
-    cleric: { label: 'Cleric', order: 'ethos', paragon: 'Juno', glyph: '⚵', verb: 'reconciles', organ: 'Fascia', operator: 'Diplomat, mediator, community builder, facilitator', medium: 'Rapport', attributes: ['empathy', 'perception'] },
+    vanguard: { label: 'Vanguard', order: 'kratos', patron: 'Mars', glyph: '♂', verb: 'protects', organ: 'Muscle', operator: 'Pointman, guard, first responder, security, fighter', medium: 'Impact', attributes: ['strength', 'resolve'], animal: 'Bison', emotion: 'Courage, safety' },
+    artificer: { label: 'Artificer', order: 'kratos', patron: 'Vulcan', glyph: '⚒', verb: 'builds', organ: 'Hands', operator: 'Maker, mechanic, engineer, designer, repair tech', medium: 'Matter', attributes: ['intellect', 'dexterity'], animal: 'Beaver', emotion: 'Empowered, equipped' },
+    mariner: { label: 'Mariner', order: 'kratos', patron: 'Neptune', glyph: '♆', verb: 'transports', organ: 'Artery', operator: 'Quartermaster, dispatcher, logistician, driver, booker, stagehand, resource manager', medium: 'Passage', attributes: ['strength', 'endurance'], animal: 'Albatross', emotion: 'Prepared, provisioned' },
+    wizard: { label: 'Wizard', order: 'logos', patron: 'Minerva', glyph: '⚴', verb: 'weaves', organ: 'Brain', operator: 'Strategist, tactician, planner, analyst, consultant, researcher', medium: 'Information', attributes: ['intellect', 'resolve'], animal: 'Owl', emotion: 'Clarity, foresight' },
+    ranger: { label: 'Ranger', order: 'logos', patron: 'Diana', glyph: '☽', verb: 'discovers', organ: 'Eyes', operator: 'Scout, guide, surveyor, cartographer, detective, investigator, field researcher, journalist, hacker', medium: 'Access', attributes: ['dexterity', 'perception'], animal: 'Lynx', emotion: 'Curiosity, open horizons' },
+    merchant: { label: 'Merchant', order: 'logos', patron: 'Mercury', glyph: '☿', verb: 'exchanges', organ: 'Lungs', operator: 'Broker, trader, buyer, producer, sourcer, negotiator', medium: 'Value', attributes: ['charisma', 'intellect'], animal: 'Magpie', emotion: 'Opportunity, fair return' },
+    enchanter: { label: 'Enchanter', order: 'pathos', patron: 'Venus', glyph: '♀', verb: 'attracts', organ: 'Loins', operator: 'Marketer, salesperson, promoter, influencer, recruiter, networker, host', medium: 'Desire', attributes: ['charisma', 'empathy'], animal: 'Swan', emotion: 'Drawn in, desired' },
+    shaman: { label: 'Shaman', order: 'pathos', patron: 'Apollo', glyph: '☀', verb: 'restores', organ: 'Heart', operator: 'Medic, cook, caretaker', medium: 'Vitality', attributes: ['empathy', 'endurance'], animal: 'Stag', emotion: 'Restored, nourished' },
+    bard: { label: 'Bard', order: 'pathos', patron: 'Bacchus', glyph: '⚘', verb: 'captivates', organ: 'Voice', operator: 'Performer, emcee, speaker, actor, musician, comedian, dancer, videographer, news writer', medium: 'Attention', attributes: ['charisma', 'dexterity'], animal: 'Lyrebird', emotion: 'Awe, morale' },
+    paladin: { label: 'Paladin', order: 'ethos', patron: 'Jupiter', glyph: '♃', verb: 'leads', organ: 'Spine', operator: 'Captain, founder, lead, manager, director, organizer', medium: 'Momentum', attributes: ['resolve', 'charisma'], animal: 'Eagle', emotion: 'Purpose, motivation' },
+    templar: { label: 'Templar', order: 'ethos', patron: 'Fides', glyph: '⚿', verb: 'binds', organ: 'Ligament', operator: 'Lawyer, judge, accountant, auditor, notary, trustee, permit runner, grant writer', medium: 'Obligation', attributes: ['perception', 'resolve'], animal: 'Mastiff', emotion: 'Trust, security' },
+    cleric: { label: 'Cleric', order: 'ethos', patron: 'Concordia', glyph: '☌', verb: 'reconciles', organ: 'Fascia', operator: 'Mediator, facilitator, diplomat, community builder, site keeper', medium: 'Culture', attributes: ['empathy', 'perception'], animal: 'Elephant', emotion: 'Belonging, cohesion' },
 };
 
 /**

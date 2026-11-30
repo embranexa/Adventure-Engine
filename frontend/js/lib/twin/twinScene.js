@@ -37,12 +37,13 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { deferredResize, isResizing, viewOf } from '../resizing.js';
-import { ASSAYER, CENTRIFUGE, COMPLEX, LODE, SANCTUM, MAIN_CHAIN, MANIFOLD, NECROPOLIS, OUTSIDE, SUMP, pipeIndex, route } from '../twinTopology.js';
+import { ARENA, ASSAYER, CENTRIFUGE, COMPLEX, DUNGEON, LODE, SANCTUM, MAIN_CHAIN, MANIFOLD, NECROPOLIS, OUTSIDE, SUMP, pipeIndex, route } from '../twinTopology.js';
 import { makeMaterials } from './materials.js';
 import { buildZones, zoneRects } from './zones.js';
 import { FOOT, bodyOf, buildMachine, lighter, makeShop } from './machines.js';
 import { buildPipes } from './pipes.js';
 import { makeSelection } from './selection.js';
+import { buildDungeon } from './dungeon.js';
 
 // Phase 7: every zone stands on the floor, cordoned by walls of light (twin/zones.js).
 const NET_Y = 0;
@@ -104,8 +105,10 @@ function layout(nodes) {
 
 export class TwinScene {
     /** @param {HTMLElement} parent @param {any} [callbacks] */
-    constructor(parent, { onActivate = () => {}, onCommand = () => {}, onRing = () => {}, onLens = () => {} } = {}) {
+    constructor(parent, { onActivate = () => {}, onCommand = () => {}, onRing = () => {}, onLens = () => {}, onRoom = () => {}, onLog = () => {} } = {}) {
         this.onActivate = onActivate;
+        this.onRoom = onRoom;   // a Dungeon door: open the panel on its room
+        this.onLog = onLog;     // a door label's button: log a run (drillId, { depth } | {})
         this.onCommand = onCommand;
         this.onRing = onRing;
         this.onLens = onLens;
@@ -115,7 +118,7 @@ export class TwinScene {
         this.container = el('div', 'twin-root');
         parent.appendChild(this.container);
 
-        this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, stencil: true });   // stencil: the Dungeon shows only through its well
         this.renderer.setPixelRatio(Math.min(this.view.devicePixelRatio || 1, 2));
         this.renderer.setClearColor(0x000000, 0); // transparent: the panel's glass shows through, like the other scenes
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -180,6 +183,15 @@ export class TwinScene {
         this._nodeKey = '';
         this._fitted = false;
         this.time = 0;
+        /** the well and the chamber under it (twin/dungeon.js), its label, and the camera's glide down and back */
+        this.dungeon = null;
+        this.wellLabel = null;
+        this._glide = null;
+        this._runs = null;
+        /** below: a label per door (room id -> element) and the floor's plaque */
+        this.doorLabels = new Map();
+        this._doorKey = '';
+        this.plaque = null;
 
         this.raycaster = new THREE.Raycaster();
         this._ndc = new THREE.Vector2();
@@ -338,7 +350,98 @@ export class TwinScene {
             rec.syncing = syncing;
             this._updateLabel(rec, level, syncing);
         }
+        if (this.dungeon && data.dungeon) {
+            this.dungeon.setRooms(data.dungeon.rooms);
+            this._updateBelow(data.dungeon);
+            // a new run: a spark up the shaft, in its room's colour
+            if (this._runs !== null && data.dungeon.runs > this._runs && data.dungeon.latest) this.dungeon.spark(data.dungeon.latest);
+            this._runs = data.dungeon.runs;
+        }
         if (!this._fitted) { this.fit(); this._fitted = true; }
+    }
+
+    /** The well's label: its name opens the Dungeon; Descend glides the camera down the shaft. */
+    _wellLabel() {
+        const label = el('div', 'twin-label kind-well');
+        label.style.setProperty('--c', '#e6c98a');
+        const name = el('button', 'twin-label-name', 'Dungeon');
+        name.type = 'button';
+        name.addEventListener('click', () => this.onActivate(DUNGEON));
+        const go = el('button', 'twin-cmd', 'Descend');
+        go.type = 'button';
+        go.addEventListener('click', () => this.descend(!this.dungeon?.descended));
+        label._go = go;
+        const row = el('div', 'twin-cmds');
+        row.appendChild(go);
+        label.append(name, row);
+        this.labels.appendChild(label);
+        return label;
+    }
+
+    /** Below: a label over each door (its stats, and buttons that log a run) and the floor's plaque. */
+    _updateBelow(below) {
+        const key = below.rooms.map((r) => `${r.id}:${r.name}:${r.dormant}:${(r.drills ?? []).map((d) => `${d.id}${d.name}${d.kind}`).join(',')}`).join('|');
+        if (key !== this._doorKey) {
+            this._doorKey = key;
+            for (const l of this.doorLabels.values()) l.remove();
+            this.doorLabels.clear();
+            for (const r of below.rooms) {
+                const label = el('div', `twin-label kind-door${r.dormant ? ' locked' : ''}`);
+                label.style.setProperty('--c', r.color);
+                const name = el('button', 'twin-label-name', r.name);
+                name.type = 'button';
+                name.addEventListener('click', () => this.onRoom(r.id));
+                const stats = el('b', 'twin-label-count', '');
+                label.append(name, stats);
+                label._stats = stats;
+                for (const d of r.drills ?? []) {
+                    const row = el('div', 'twin-cmds twin-drill');
+                    if (d.kind === 'ladder') {
+                        row.title = d.name;
+                        for (const [i, depth] of (below.depths ?? []).entries()) {
+                            const b = el('button', 'twin-cmd twin-depth', depth.label);
+                            b.type = 'button'; b.title = `${d.name}: ${depth.hint}`; b.style.setProperty('--d', depth.color);
+                            b.addEventListener('click', () => this.onLog(d.id, { depth: i }));
+                            row.appendChild(b);
+                        }
+                    } else {
+                        const b = el('button', 'twin-cmd', `Log ${d.name.toLowerCase()}`);
+                        b.type = 'button';
+                        b.addEventListener('click', () => this.onLog(d.id, {}));
+                        row.appendChild(b);
+                    }
+                    label.appendChild(row);
+                }
+                this.labels.appendChild(label);
+                this.doorLabels.set(r.id, label);
+            }
+            if (!this.plaque) { this.plaque = el('div', 'twin-label kind-plaque'); this.labels.appendChild(this.plaque); }
+        }
+        for (const r of below.rooms) {
+            const label = this.doorLabels.get(r.id);
+            if (!label) continue;
+            label._stats.textContent = r.dormant ? 'dormant' : `${r.xp} xp · ${r.recent} in ${below.window}d`;
+            label.title = r.dormant ? 'Dormant: give it a drill in the Dungeon panel' : r.deity ? `Feeding ${r.name} ${r.favor} favor (runs of the last ${below.window} days)` : 'Health: no deity to feed';
+        }
+        if (this.plaque) this.plaque.textContent = `✦ ${below.xp} experience · ${below.streak ? `${below.streak}-day streak` : 'no streak'}`;
+    }
+
+    /** Down into the Dungeon (the surface hidden, the chamber whole), or back up. @param {boolean} down */
+    descend(down) {
+        if (!this.dungeon || this._glide) return;
+        if (down) this._before = { target: this.controls.target.clone(), zoom: this.camera.zoom };
+        const to = down ? { target: this.dungeon.depths.clone(), zoom: 3.4 } : this._before ?? { target: this.controls.target.clone(), zoom: 1 };
+        this._glide = { down, t: 0, swapped: false, from: { target: this.controls.target.clone(), zoom: this.camera.zoom }, to };
+        if (this.wellLabel) this.wellLabel._go.textContent = down ? 'Ascend' : 'Descend';
+    }
+
+    /** Show or hide the surface (machines, zones, pipes, the selection circle) around a descent. @param {boolean} on */
+    _surface(on) {
+        this.machineGroup.visible = on;
+        if (this.zones) this.zones.group.visible = on;
+        if (this.pipes) this.pipes.group.visible = on;
+        this.dungeon?.setDescended(!on);
+        this.labels.classList.toggle('descended', !on);
     }
 
     _updateLabel(rec, level, syncing) {
@@ -371,6 +474,11 @@ export class TwinScene {
         if (this.pipes) { this.scene.remove(this.pipes.group); this.pipes.dispose(); }
         this.temperLabel?.el.remove();
         this.machines.clear();
+        if (this.dungeon) { this.scene.remove(this.dungeon.group); this.dungeon.dispose(); this.dungeon = null; }
+        this.wellLabel?.remove(); this.wellLabel = null;
+        for (const l of this.doorLabels.values()) l.remove();
+        this.doorLabels.clear(); this._doorKey = '';
+        this.plaque?.remove(); this.plaque = null;
 
         this.positions = layout(data.nodes);
         this._buildZones(data.nodes);
@@ -383,6 +491,12 @@ export class TwinScene {
             if (at) this._addMachine(n, at, data.colors[n.id] ?? '#888');
         }
         this.temperLabel = this.pipes.temperAt ? { el: this._temperLabel(), at: this.pipes.temperAt } : null;
+        const arena = this.positions.get(ARENA);
+        if (arena && data.nodes.some((n) => n.id === DUNGEON)) {
+            this.dungeon = buildDungeon({ at: new THREE.Vector3(arena.x, 0, arena.z + 104) });
+            this.scene.add(this.dungeon.group);
+            this.wellLabel = this._wellLabel();
+        }
         this._nodeKey = data.nodes.map((n) => `${n.id}:${n.locked}`).join('|');
     }
 
@@ -454,9 +568,15 @@ export class TwinScene {
         const rect = this.renderer.domElement.getBoundingClientRect();
         this._ndc.set(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1);
         this.raycaster.setFromCamera(this._ndc, this.camera);
-        const hit = this.raycaster.intersectObjects(this.machineGroup.children, true)
-            .find((h) => h.object.userData.id || h.object.userData.ring);
+        if (this.dungeon?.descended) {   // below, only the doors answer
+            const door = this.raycaster.intersectObjects(this.dungeon.doorPicks, false)[0];
+            return door ? { id: null, ring: false, room: door.object.userData.room } : { id: null, ring: false };
+        }
+        const targets = this.dungeon ? [...this.machineGroup.children, ...this.dungeon.pickables] : this.machineGroup.children;
+        const hit = this.raycaster.intersectObjects(targets, true)
+            .find((h) => h.object.userData.id || h.object.userData.ring || h.object.userData.well);
         if (!hit) return { id: null, ring: false };
+        if (hit.object.userData.well) return { id: DUNGEON, ring: false, well: true };
         return hit.object.userData.ring ? { id: hit.object.userData.ring, ring: true } : { id: hit.object.userData.id, ring: false };
     }
 
@@ -475,7 +595,9 @@ export class TwinScene {
         this._onUp = (ev) => {
             if (ev.button !== 0 || !this._down) return;
             if (Math.hypot(ev.clientX - this._down[0], ev.clientY - this._down[1]) > 5) return; // that was a drag
-            const { id, ring } = this._pick(ev);
+            const { id, ring, well, room } = this._pick(ev);
+            if (room) { this.onRoom(room); return; }
+            if (well) { this.onActivate(DUNGEON); return; }
             const rec = id ? this.machines.get(id) : null;
             if (!rec || rec.node.locked) return;
             if (ring) { rec.press = 1; this.onRing(id); }
@@ -483,8 +605,11 @@ export class TwinScene {
         };
         this._onMove = (ev) => {
             if (ev.buttons) return;
-            const { id, ring } = this._pick(ev);
-            this._setHover(id, ring);
+            const { id, ring, well, room } = this._pick(ev);
+            this._setHover(well || room ? null : id, ring);
+            if (well || room) this.renderer.domElement.style.cursor = 'pointer';
+            for (const [rid, l] of this.doorLabels) l.classList.toggle('hover', rid === room);
+            this.wellLabel?.classList.toggle('hover', Boolean(well));
         };
         this._onLeave = () => this._setHover(null);
         this._onContext = (ev) => ev.preventDefault();
@@ -552,6 +677,20 @@ export class TwinScene {
         }
 
         this.pipes?.frame(dt);   // slugs always run: they carry information
+        this.dungeon?.frame(this.calm?.matches ? 0 : dt, this.time);
+        if (this._glide) {
+            const g = this._glide;
+            g.t = Math.min(1, g.t + dt / 1.4);
+            const e = g.t < 0.5 ? 2 * g.t * g.t : 1 - (-2 * g.t + 2) ** 2 / 2;   // ease in and out
+            const target = g.from.target.clone().lerp(g.to.target, e);
+            const offset = this.camera.position.clone().sub(this.controls.target);
+            this.controls.target.copy(target);
+            this.camera.position.copy(target).add(offset);
+            this.camera.zoom = g.from.zoom + (g.to.zoom - g.from.zoom) * e;
+            this.camera.updateProjectionMatrix();
+            if (!g.swapped && g.t >= 0.5) { g.swapped = true; this._surface(!g.down); }   // through the mouth, halfway
+            if (g.t >= 1) this._glide = null;
+        }
         this.sel.frame(dt);
         this.renderer.render(this.scene, this.camera);
         this._placeLabels();
@@ -565,6 +704,22 @@ export class TwinScene {
     }
 
     _placeLabels() {
+        if (this.wellLabel && this.dungeon) {
+            const at = this._project(this._v.copy(this.dungeon.descended ? this.dungeon.depths : this.dungeon.group.position).setY((this.dungeon.descended ? this.dungeon.depths.y + 40 : 14)));
+            this.wellLabel.style.display = at ? '' : 'none';
+            if (at) { this.wellLabel.style.transform = `translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px) translate(-50%, -100%)`; this.wellLabel.style.zIndex = String(1000 - Math.round(at[2] * 500)); }
+        }
+        const below = Boolean(this.dungeon?.descended);
+        for (const [rid, l] of this.doorLabels) {
+            const anchor = below ? this.dungeon.anchors.get(rid) : null, at = anchor ? this._project(this._v.copy(anchor)) : null;
+            l.style.display = at ? '' : 'none';
+            if (at) { l.style.transform = `translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px) translate(-50%, -100%)`; l.style.zIndex = String(1000 - Math.round(at[2] * 500)); }
+        }
+        if (this.plaque) {
+            const at = below ? this._project(this._v.copy(this.dungeon.plaqueAt)) : null;
+            this.plaque.style.display = at ? '' : 'none';
+            if (at) this.plaque.style.transform = `translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px) translate(-50%, -50%)`;
+        }
         for (const rec of this.machines.values()) {
             const at = this._project(this._v.copy(rec.group.position).setY(rec.group.position.y + rec.height + 8));
             rec.label.style.display = at ? '' : 'none';
@@ -600,6 +755,7 @@ export class TwinScene {
         this.sel.dispose();
         this.pipes?.dispose();
         this.zones?.dispose();
+        this.dungeon?.dispose();
         this.shop.dispose();
         this.kit.dispose();
         this.envMap.dispose();

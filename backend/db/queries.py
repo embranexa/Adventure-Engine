@@ -97,9 +97,13 @@ async def list_entities(session: AsyncSession) -> list[dict[str, Any]]:
 
 
 async def spell_skills(session: AsyncSession) -> dict[str, list[str]]:
-    """Spell id -> the skills of the sealed plays that name it."""
+    """Spell id -> its skills: those set on it by hand, then those of the sealed plays that name it."""
     known = {str(i) for i in (await session.scalars(select(Entity.id).where(Entity.type == "skill"))).all()}
     out: dict[str, list[str]] = {}
+    for spell, details in (await session.execute(select(Entity.id, Entity.details).where(Entity.type == "spell"))).all():
+        by_hand = [s for s in (details or {}).get("skills") or [] if s in known]
+        if by_hand:
+            out[str(spell)] = by_hand
     for spell, skills in (await session.execute(
         select(Move.spell, Move.skills).join(Enshrining, Enshrining.adventure_id == Move.adventure_id)
         .where(Move.spell.is_not(None), Enshrining.sealed_at.is_not(None)).order_by(Move.id)

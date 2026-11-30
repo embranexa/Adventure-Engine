@@ -25,7 +25,7 @@ interface SplitNode {
 type LayoutNode = LeafNode | SplitNode;
 
 /** Which component renders a panel (frontend/js/components/panels/index.js). */
-type PanelKind = 'node' | 'calendar' | 'map' | 'classifier' | 'alembic' | 'scripter' | 'quests' | 'codex' | 'twin' | 'ledger' | 'necropolis' | 'treasury' | 'inventory' | 'agora' | 'complex' | 'arena' | 'cohort' | 'pantheon' | 'assayer' | 'deposit';
+type PanelKind = 'node' | 'calendar' | 'map' | 'classifier' | 'alembic' | 'scripter' | 'quests' | 'codex' | 'twin' | 'ledger' | 'necropolis' | 'treasury' | 'inventory' | 'agora' | 'complex' | 'arena' | 'cohort' | 'pantheon' | 'assayer' | 'deposit' | 'mastery' | 'dungeon';
 
 /** Icon names drawn by components/PanelTitle.js. */
 type PanelIcon = 'eye' | 'flask' | 'compass' | 'clock' | 'anvil' | 'quill' | 'scroll' | 'codex' | 'gear' | 'ledger' | 'tomb' | 'crown' | 'satchel' | 'amphora' | 'molecule' | 'swords' | 'cohort' | 'temple' | 'scales' | 'tray';
@@ -333,10 +333,12 @@ type EntityType = 'deity' | 'site' | 'player' | 'organization' | 'skill' | 'spel
 /** ids in js/lifecycle.js ARCHETYPES */
 type DeityForm = 'music' | 'dance' | 'family' | 'career' | 'games';
 type Aspect = 'constructive' | 'exploitative';
-type Archetype = 'paladin' | 'artificer' | 'mariner' | 'wizard' | 'ranger' | 'merchant' | 'enchanter' | 'druid' | 'bard' | 'vanguard' | 'templar' | 'cleric';
+/** ids in js/lifecycle.js SKILL_BRANCHES */
+type SkillBranch = 'root' | 'kratos' | 'logos' | 'pathos' | 'ethos';
+type Archetype = 'vanguard' | 'artificer' | 'mariner' | 'wizard' | 'ranger' | 'merchant' | 'enchanter' | 'shaman' | 'bard' | 'paladin' | 'templar' | 'cleric';
 type Order = 'kratos' | 'logos' | 'pathos' | 'ethos';
 type Attribute = 'strength' | 'endurance' | 'dexterity' | 'perception' | 'intellect' | 'charisma' | 'empathy' | 'resolve';
-interface PlayerDetails { email?: string; phone?: string; handle?: string; archetype?: Archetype; /** unset: not judged */ aspect?: Aspect; warmth?: number; tags?: string[]; /** skills: what governs it */ attributes?: Attribute[]; /** deities */ demand?: number; form?: DeityForm }
+interface PlayerDetails { email?: string; phone?: string; handle?: string; archetype?: Archetype; /** unset: not judged */ aspect?: Aspect; warmth?: number; tags?: string[]; /** skills: what governs it */ attributes?: Attribute[]; /** skills: where it sits in Mastery's tree */ branch?: SkillBranch; school?: string; /** skills: the skills it builds on */ requires?: string[]; /** spells: skills set by hand */ skills?: string[]; /** deities */ demand?: number; form?: DeityForm; /** deities: their patrons, as the archetypes those patrons govern */ patrons?: Archetype[] }
 type PartyStatus = 'resonant' | 'charging' | 'attuning' | 'resisted' | 'bonded' | 'emergent' | 'annealed' | 'neutralized' | 'repelled';
 type StewardRole = 'archon' | 'herald' | 'commissioner' | 'warden';
 /** An entity linked to an adventure; a player's link is its place in the party. */
@@ -391,9 +393,17 @@ interface FeedMessages {
     entities: { type: 'entities'; entities: Entity[] };
     source_status: { type: 'source_status'; source: SourceStatus };
     transitions: { type: 'transitions'; transitions: TransitionRecord[] };
+    dungeon: { type: 'dungeon'; dungeon: DungeonState };
 }
 
 type FeedMessage = FeedMessages[keyof FeedMessages];
+
+// --- the Dungeon (backend/services/dungeon.py; scoring in js/lib/dungeon.js) ---
+/** A repeatable action in a room: a deity's id, or 'health'. */
+interface Drill { id: string; room: string; name: string; kind: 'ladder' | 'tally'; unit: string | null; skills: string[]; created_at: string | null }
+/** One time a drill was done. Ladder: `depth` (0 balked ... 5 allied), its changes in `steps`. Tally: `amount`. */
+interface DungeonRun { id: string; drill_id: string; at: string; depth: number | null; amount: number | null; note: string | null; player_id: string | null; created_at: string | null; steps: { at: string; from: number | null; to: number }[] }
+interface DungeonState { drills: Drill[]; runs: DungeonRun[] }
 
 interface FeedStatus {
     /** reconnecting = connecting again after a drop; retrying = waiting before the next attempt. */
@@ -512,6 +522,13 @@ interface WorkspaceState {
     /** The Agora's ledger (backend/services/ledger.py), newest first. */
     ambrosia: AmbrosiaLedger;
     setAmbrosia(ambrosia: AmbrosiaLedger): void;
+    dungeon: DungeonState;
+    setDungeon(dungeon: DungeonState): void;
+    /** The room the Dungeon panel shows (null: all), shared so the twin's doors can open one. */
+    dungeonRoomId: string | null;
+    setDungeonRoom(id: string | null): void;
+    /** A change to the Dungeon (`/api/dungeon/...`): an error message, or the new state (`run_id` after logging a run). */
+    dungeonCall(method: string, path: string, body?: any): Promise<string | (DungeonState & { run_id?: string })>;
     /** Add a player to a party or change its place there. These resolve to an error message, or null. */
     setPartyMember(adventureId: string, playerId: string, changes: { status?: PartyStatus; role?: string | null; note?: string | null; impact?: string | null; follow_up?: string | null }): Promise<string | null>;
     setSteward(adventureId: string, entityId: string, role: 'archon' | 'herald' | 'commissioner', on: boolean): Promise<string | null>;
