@@ -202,10 +202,17 @@ SKILL_BRANCHES = ("root", "kratos", "logos", "pathos", "ethos")
 
 # The Dungeon (services/dungeon.py): rooms are deities, plus Health (Mastery's root) with no deity.
 # A ladder drill's run is an encounter that ends at a depth (an index into ENCOUNTER_DEPTHS);
-# a tally drill's run is done, with an optional amount.
+# a tally drill's run is done, with an optional amount. A ward is a vow to abstain: its runs are
+# urges held or relapses (WARD_OUTCOMES), each with an optional reflection (below).
 HEALTH_ROOM = "health"
-DRILL_KINDS = ("ladder", "tally")
+DRILL_KINDS = ("ladder", "tally", "ward")
 ENCOUNTER_DEPTHS = ("balked", "repelled", "sparked", "kindled", "bound", "allied")
+WARD_OUTCOMES = ("held", "broke")
+WARD_TRIGGERS = ("hungry", "angry", "lonely", "tired", "bored", "stressed", "celebrating", "offered")
+# a reflection's fields: triggers (WARD_TRIGGERS), intensity (1-5), shadow (an archetype, its vice),
+# and free text: other (a trigger not in the list), where, with, before (what led up to it), after (what it
+# did), next (what to try next time)
+WARD_TEXTS = ("other", "where", "with", "before", "after", "next")
 
 # What a deity looks like in the Pantheon (unset: a plain magic circle); models in frontend cabinet/deities.js.
 DEITY_FORMS = ("music", "dance", "family", "career", "games")
@@ -459,6 +466,8 @@ class Drill(Base):
     name: Mapped[str] = mapped_column(Text)
     kind: Mapped[str] = mapped_column(String(8))  # DRILL_KINDS
     unit: Mapped[str | None] = mapped_column(String(20))  # a tally's amount: minutes, reps...
+    vow: Mapped[str | None] = mapped_column(Text)  # a ward's: what it abstains from
+    since: Mapped[datetime | None] = mapped_column(UTCDateTime)  # a ward's: when the vow began (unset: created_at)
     skills: Mapped[list[str]] = mapped_column(JSON, default=list)  # ids of skill entities it trains
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
@@ -473,6 +482,8 @@ class Run(Base):
     at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)  # when it happened
     depth: Mapped[int | None] = mapped_column(Integer)  # ladder: index into ENCOUNTER_DEPTHS
     amount: Mapped[float | None] = mapped_column(Float)  # tally: in the drill's unit
+    outcome: Mapped[str | None] = mapped_column(String(6))  # ward: WARD_OUTCOMES
+    reflection: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)  # ward: see WARD_TEXTS
     note: Mapped[str | None] = mapped_column(Text)
     player_id: Mapped[str | None] = mapped_column(String(40))  # the person met: a player entity
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

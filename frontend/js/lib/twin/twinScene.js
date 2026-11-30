@@ -404,6 +404,15 @@ export class TwinScene {
                             b.addEventListener('click', () => this.onLog(d.id, { depth: i }));
                             row.appendChild(b);
                         }
+                    } else if (d.kind === 'ward') {
+                        // an urge held is one click; a relapse opens the room, to reflect on it
+                        const held = el('button', 'twin-cmd', `${d.name}: held`);
+                        held.type = 'button'; held.title = 'The urge came, and passed';
+                        held.addEventListener('click', () => this.onLog(d.id, { outcome: 'held' }));
+                        const slip = el('button', 'twin-cmd', 'Relapse…');
+                        slip.type = 'button'; slip.title = 'Open the room to log it and reflect';
+                        slip.addEventListener('click', () => this.onRoom(r.id));
+                        row.append(held, slip);
                     } else {
                         const b = el('button', 'twin-cmd', `Log ${d.name.toLowerCase()}`);
                         b.type = 'button';

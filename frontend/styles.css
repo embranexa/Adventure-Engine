@@ -2093,6 +2093,22 @@ button.gr-skill { cursor: pointer; } button.gr-skill:hover { color: #fff; box-sh
 .dg-flabel { color: var(--text-muted); } .dg-frow b { font: 600 12px var(--font-mono); color: var(--text); text-align: right; } .dg-frow small { color: var(--text-dim); }
 .dg-fbar { height: 12px; border-radius: 0 4px 4px 0; background: rgba(255, 255, 255, 0.03); overflow: hidden; } .dg-fbar i { display: block; height: 100%; border-radius: 0 4px 4px 0; }
 .dg-heat { max-width: 420px; }
+.dg-ward-body { display: flex; gap: 14px; align-items: center; }
+.dg-ward-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.dg-vow { margin: 0; font-family: var(--font-display); letter-spacing: 0.04em; color: var(--text-bright); }
+.dg-seal { width: 120px; height: 120px; flex: none; }
+.dg-seal-rim { fill: color-mix(in srgb, var(--c) 6%, transparent); stroke: color-mix(in srgb, var(--c) 70%, transparent); stroke-width: 1; }
+.dg-seal line { stroke: var(--steel-3); stroke-width: 1.6; stroke-linecap: round; }
+.dg-seal line.on { stroke: var(--c); filter: drop-shadow(0 0 2px var(--c)); }
+.dg-seal-ring { fill: none; stroke: color-mix(in srgb, var(--c) 55%, transparent); stroke-width: 0.8; }
+.dg-seal-star { fill: none; stroke: color-mix(in srgb, var(--c) 80%, transparent); stroke-width: 0.8; }
+.dg-seal-n { fill: var(--text-bright); font: 600 14px var(--font-mono); text-anchor: middle; }
+.dg-seal-crack { fill: none; stroke: #d0504a; stroke-width: 1.6; stroke-linejoin: bevel; filter: drop-shadow(0 0 3px #d0504a); }
+.dg-seal.cracked .dg-seal-rim { stroke: #d0504a; }
+.dg-reflect { display: flex; flex-direction: column; gap: 8px; }
+.dg-reflect .cls-layer[style] { border-color: color-mix(in srgb, var(--c) 50%, transparent); }
+.dg-reflect .cls-layer[style].on { background: color-mix(in srgb, var(--c) 30%, transparent); }
+.dg-pair { display: flex; } .dg-pair i { border-radius: 0; } .dg-pair i:last-child { border-radius: 0 4px 4px 0; }
 .dg-table { width: 100%; border-collapse: collapse; font-size: 12px; } .dg-table th, .dg-table td { padding: 4px 8px; text-align: right; border-bottom: 1px solid var(--steel-2); }
 .dg-table th:first-child, .dg-table td:first-child { text-align: left; } .dg-table th { color: var(--text-muted); font-weight: 500; }
 @media (max-width: 900px) { .dg-grid { flex-direction: column; } }
