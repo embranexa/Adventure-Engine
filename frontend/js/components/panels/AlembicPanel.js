@@ -170,7 +170,7 @@ export function AlembicPanel() {
         // ?v= forces one fresh download past a copy cached before the server sent
         // Cache-Control: no-cache (a hard reload doesn't bypass the cache for lazy imports).
         // @ts-ignore -- the query string hides the module's path from the type checker
-        import('../../lib/alembicScene.js?v=6')
+        import('../../lib/alembicScene.js?v=10')
             .then(({ AlembicScene }) => {
                 if (disposed || !hostRef.current) return;
                 sceneRef.current = new AlembicScene(hostRef.current, {

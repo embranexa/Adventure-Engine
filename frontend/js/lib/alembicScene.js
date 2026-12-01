@@ -27,13 +27,13 @@ import { splitTitle } from './quests.js';
 import { deferredResize, isResizing, viewOf } from './resizing.js';
 import { magicCircleCanvases } from './magicCircle.js';
 
-const LAYER_X = 66;       // spacing between steps (left to right)
-const ROW_Z = 52;         // spacing between actions in the same step
+const LAYER_X = 74;       // spacing between steps (left to right)
+const ROW_Z = 58;         // spacing between actions in the same step
 const COLUMN_H = 26;
 const COLUMN_R = 6.5;
 const BASE_H = 3;
 const FRUSTUM = 240;      // world units shown vertically at zoom 1
-const VIEW_DIR = new THREE.Vector3(1, 0.95, 1.05).normalize();
+const VIEW_DIR = new THREE.Vector3(0.5, 1.05, 1).normalize(); // three-quarter, mostly from the front: steps run left to right
 const SIGIL_Y = BASE_H + COLUMN_H + 17;   // a target's magic circle floats here, facing you
 const SIGIL_R = 13;
 const SIGIL = 0xffd27a;                   // target gold
@@ -248,12 +248,12 @@ export class AlembicScene {
 
         const L = analysis.layers.length;
         for (const info of analysis.actions) {
-            const count = analysis.layers[info.layer]?.length ?? 1;
             const x = (info.layer - (L - 1) / 2) * LAYER_X;
-            const z = (info.row - (count - 1) / 2) * ROW_Z;
+            const z = info.slot * ROW_Z; // roadmap.js lays it out (tidy)
             let node = this.nodes.get(info.id);
             if (!node) node = this._addNode(info, x, z);
             node.target.set(x, 0, z);
+            if (node.title !== info.title) node.measured = false; // its label's size changed
             node.title = info.title;
             const { verb, subject } = splitTitle(info.title);
             node.labelId.textContent = verb ? `${info.id} · ${verb}` : info.id;
@@ -270,7 +270,7 @@ export class AlembicScene {
         this._rebuildEdges(analysis);
 
         // floor follows the roadmap's size
-        const span = Math.max(L * LAYER_X, Math.max(1, ...analysis.layers.map((l) => l.length)) * ROW_Z);
+        const span = Math.max(L * LAYER_X, (analysis.depth[1] - analysis.depth[0] + 1) * ROW_Z);
         this.floor.scale.setScalar(Math.max(300, span * 1.6));
 
         if (analysis.actions.length && (refit || !this._fitted)) {
@@ -426,8 +426,7 @@ export class AlembicScene {
     /** Frame the whole roadmap. */
     fit(analysis) {
         const L = Math.max(1, analysis.layers.length);
-        const R = Math.max(1, ...analysis.layers.map((l) => l.length));
-        const w = L * LAYER_X + 40, d = R * ROW_Z + 40;
+        const w = L * LAYER_X + 40, d = (analysis.depth[1] - analysis.depth[0] + 1) * ROW_Z + 40;
         const diag = Math.hypot(w, d);
         const rect = this.container.getBoundingClientRect();
         const aspect = rect.width && rect.height ? rect.width / rect.height : 1.6;
@@ -620,8 +619,19 @@ export class AlembicScene {
         this._placeLabels();
     }
 
+    /** Who keeps a full label when labels collide: what needs you first, locked last. */
+    _rank(node) {
+        if (node.id === this.selectedId || node.id === this.hoverId || node.id === this.linkFromId) return 0;
+        // while linking, every quest is a possible target: keep them all readable
+        if (this.linkFromId && node.state !== 'done') return 2;
+        if (node.targeted) return 1;
+        return { ready: 2, standby: 3, done: 4, locked: 5 }[node.state] ?? 5;
+    }
+
     _placeLabels() {
         const w = this.container.clientWidth, h = this.container.clientHeight;
+        /** @type {{ node: any, x: number, y: number, z: number }[]} */
+        const shown = [];
         for (const node of this.nodes.values()) {
             this._v.copy(node.group.position);
             this._v.y = LABEL_Y + node.sigilOn * (SIGIL_Y - LABEL_Y + SIGIL_R * 0.9); // clear of a target's circle
@@ -631,9 +641,46 @@ export class AlembicScene {
             if (off) continue;
             const x = (this._v.x * 0.5 + 0.5) * w, y = (-this._v.y * 0.5 + 0.5) * h;
             node.label.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
-            node.label.style.zIndex = String(1000 - Math.round(this._v.z * 500));
+            node.label.style.zIndex = String(1000 - Math.round(this._v.z * 500) + (6 - this._rank(node)) * 1000);
             node.label.classList.toggle('selected', node.id === this.selectedId);
             node.label.classList.toggle('linking', node.id === this.linkFromId);
+            shown.push({ node, x, y, z: this._v.z });
+        }
+        this._declutter(shown);
+    }
+
+    /**
+     * Labels that would cover one another: the more urgent keeps its full label, the other
+     * shrinks to its id chip (hover or select it to read it). Nearer wins a tie.
+     */
+    _declutter(shown) {
+        for (const s of shown) {
+            const n = s.node;
+            if (!n.measured) { // full size, read once per title
+                n.label.classList.remove('crowded');
+                n.fullW = n.label.offsetWidth;
+                n.fullH = n.label.offsetHeight;
+                n.label.classList.add('crowded');
+                n.chipW = n.label.offsetWidth;
+                n.chipH = n.label.offsetHeight;
+                n.label.classList.toggle('crowded', !!n.crowded);
+                n.measured = true;
+            }
+        }
+        shown.sort((a, b) => this._rank(a.node) - this._rank(b.node) || a.z - b.z);
+        /** @type {number[][]} */
+        const taken = [];
+        const hits = (r) => taken.some((t) => r[0] < t[2] && r[2] > t[0] && r[1] < t[3] && r[3] > t[1]);
+        const box = (s, W, H) => [s.x - W / 2 - 2, s.y - H - 2, s.x + W / 2 + 2, s.y + 2];
+        for (const s of shown) {
+            const n = s.node, full = box(s, n.fullW, n.fullH), rank = this._rank(n);
+            const crowded = rank > 0 && hits(full);
+            const chip = box(s, n.chipW, n.chipH);
+            // done and locked chips that still collide step aside entirely (hover the still to read)
+            const hidden = crowded && rank >= 4 && hits(chip);
+            if (crowded !== !!n.crowded) { n.crowded = crowded; n.label.classList.toggle('crowded', crowded); }
+            if (hidden !== !!n.hidden) { n.hidden = hidden; n.label.classList.toggle('hidden', hidden); }
+            if (!hidden) taken.push(crowded ? chip : full);
         }
     }
 
