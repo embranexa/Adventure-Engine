@@ -157,7 +157,7 @@ export function QuestsPanel() {
                         ${targeted.map(({ pin, adventure, quest }, i) => {
                             const pay = nextActionPay(adventure);
                             return html`
-                                <div key=${`${adventure.id}:${quest.id}`} className=${`ql-quest ${completing.has(`${adventure.id}:${quest.id}`) ? 'completing' : ''}`}>
+                                <div key=${`${adventure.id}:${quest.id}`} className=${`ql-quest ${completing.has(`${adventure.id}:${quest.id}`) ? 'completing' : ''} ${quest.standby ? 'standby' : ''}`}>
                                     <button className="ql-check" onClick=${() => complete(adventure, quest.id)} aria-label=${`Complete ${quest.title}`} title="Complete">
                                         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"></path></svg></button>
                                     <span className="ql-quest-text">
@@ -165,6 +165,7 @@ export function QuestsPanel() {
                                         ${quest.notes && html`<span className="ql-quest-notes">${quest.notes}</span>`}<${QuestSkills} ids=${quest.skills} />
                                         <button className="tgt-of" disabled=${!inPool(adventure.id)} onClick=${() => selectItem(adventure.id, 'quests')}>${adventure.title}</button>
                                     </span>
+                                    ${quest.standby && html`<span className="ql-standby" title="Standing by: you’ve done your part, only waiting is left (set in the Anvil)">⧖ waiting</span>`}
                                     ${pay > 0 && html`<span className="ql-pay" title="Ambrosia for the next quest">+${pay}</span>`}
                                     <span className="tgt-move">
                                         <button disabled=${i === 0} aria-label=${`Move ${quest.title} up`} onClick=${() => move(i, -1)}>▲</button>
@@ -208,10 +209,10 @@ export function QuestsPanel() {
                                 <div className="ql-none">No roadmap yet — draft one in the Anvil</div>
                             `}
                             ${analysis.complete && target && html`<${PromoteButton} adventureId=${adventure.id} target=${target} compact=${true} />`}
-                            ${analysis.bottlenecks.filter((q) => !pinned(adventure.id, q.id)).map((quest) => {
+                            ${analysis.bottlenecks.filter((q) => !pinned(adventure.id, q.id)).sort((x, y) => Number(x.standby) - Number(y.standby)).map((quest) => {
                                 const key = `${adventure.id}:${quest.id}`;
                                 return html`
-                                    <div key=${quest.id} className=${`ql-quest ${completing.has(key) ? 'completing' : ''}`}>
+                                    <div key=${quest.id} className=${`ql-quest ${completing.has(key) ? 'completing' : ''} ${quest.standby ? 'standby' : ''}`}>
                                         <button className="ql-check" onClick=${(/** @type {MouseEvent} */ e) => { e.stopPropagation(); complete(adventure, quest.id); }}
                                             aria-label=${`Complete ${quest.title}`} title="Complete">
                                             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"></path></svg>
@@ -220,6 +221,7 @@ export function QuestsPanel() {
                                             <span className="ql-quest-title"><${QuestTitle} title=${quest.title} /></span>
                                             ${quest.notes && html`<span className="ql-quest-notes">${quest.notes}</span>`}<${QuestSkills} ids=${quest.skills} />
                                         </span>
+                                        ${quest.standby && html`<span className="ql-standby" title="Standing by: you’ve done your part, only waiting is left (set in the Anvil)">⧖ waiting</span>`}
                                         ${pay > 0 && html`<span className="ql-pay" title="Ambrosia for the next quest">+${pay}</span>`}
                                         <button className="tgt-btn" aria-label=${`Target ${quest.title}`} title="Target: to the top"
                                             onClick=${(/** @type {MouseEvent} */ e) => { e.stopPropagation(); togglePin(adventure.id, quest.id); }}>◎</button>

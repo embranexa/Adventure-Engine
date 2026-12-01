@@ -82,7 +82,7 @@ function cascade(roadmap) {
 /**
  * @typedef {'done' | 'ready' | 'locked'} ActionState
  * @typedef {{ id: string, title: string, notes: string, skills: string[], parents: string[], children: string[],
- *             state: ActionState, layer: number, row: number }} ActionInfo
+ *             state: ActionState, standby: boolean, layer: number, row: number }} ActionInfo
  * @typedef {{ actions: ActionInfo[], byId: Map<string, ActionInfo>, layers: string[][],
  *             total: number, doneCount: number, bottlenecks: ActionInfo[], complete: boolean }} RoadmapAnalysis
  */
@@ -98,7 +98,7 @@ export function analyze(input) {
     /** @type {Map<string, ActionInfo>} */
     const byId = new Map();
     for (const a of roadmap.actions) {
-        byId.set(a.id, { id: a.id, title: a.title, notes: a.notes ?? '', skills: a.skills ?? [], parents: [], children: [], state: 'locked', layer: 0, row: 0 });
+        byId.set(a.id, { id: a.id, title: a.title, notes: a.notes ?? '', skills: a.skills ?? [], parents: [], children: [], state: 'locked', standby: !!a.standby, layer: 0, row: 0 });
     }
     for (const [a, b] of roadmap.edges) {
         const src = byId.get(a), tgt = byId.get(b);
@@ -109,6 +109,7 @@ export function analyze(input) {
     const actions = [...byId.values()];
     for (const info of actions) {
         info.state = done.has(info.id) ? 'done' : info.parents.every((p) => done.has(p)) ? 'ready' : 'locked';
+        info.standby &&= info.state === 'ready'; // only a ready quest can be standing by
     }
 
     // Longest-path layers (Kahn). Anything left in a cycle stays in layer 0.
@@ -170,8 +171,8 @@ export function nextActionId(roadmap) {
 export function toggleDone(roadmap, id) {
     const info = analyze(roadmap).byId.get(id);
     if (!info || info.state === 'locked') return roadmap;
-    const done = info.state === 'done' ? roadmap.done.filter((d) => d !== id) : [...roadmap.done, id];
-    return cascade({ ...roadmap, done });
+    if (info.state === 'done') return cascade({ ...roadmap, done: roadmap.done.filter((d) => d !== id) });
+    return cascade({ ...setStandby(roadmap, id, false), done: [...roadmap.done, id] }); // done: no longer standing by
 }
 
 /**
@@ -204,6 +205,22 @@ export function setNotes(roadmap, id, notes) {
             if (a.id !== id) return a;
             const { notes: _old, ...rest } = a;
             return clean ? { ...rest, notes: clean } : rest;
+        }),
+    };
+}
+
+/**
+ * Stand by (or stop): you've done your part and only waiting is left (an order placed, a reply
+ * due). Set by hand; the quest still blocks the ones after it until it's completed.
+ * @param {Roadmap} roadmap @param {string} id @param {boolean} on @returns {Roadmap}
+ */
+export function setStandby(roadmap, id, on) {
+    return {
+        ...roadmap,
+        actions: roadmap.actions.map((a) => {
+            if (a.id !== id) return a;
+            const { standby: _old, ...rest } = a;
+            return on ? { ...rest, standby: true } : rest;
         }),
     };
 }

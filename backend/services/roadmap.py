@@ -2,7 +2,9 @@
 
 The interface calls actions quests. A roadmap is stored on its adventure as JSON:
 
-    {"actions": [{"id": "A1", "title": "Buy tickets", "notes": "...", "skills": [...]}, ...],   # notes and skills (ids) optional
+    {"actions": [{"id": "A1", "title": "Buy tickets", "notes": "...", "skills": [...], "standby": true}, ...],
+                                         # notes, skills (ids) and standby optional; standby: set by
+                                         # hand when only waiting is left (it still blocks what follows)
      "edges":   [["A1", "A2"], ...],     # A1 must be done before A2
      "done":    ["A1", ...]}
 
@@ -99,6 +101,8 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any]:
             raise InvalidRoadmap(f"quest {action_id} has a bad skill id")
         if skills:
             clean["skills"] = skills[:MAX_SKILLS]
+        if action.get("standby") is True:
+            clean["standby"] = True
         clean_actions.append(clean)
 
     ids = [a["id"] for a in clean_actions]
@@ -127,6 +131,10 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any]:
             if any(p not in done for p in parents[action_id]):
                 done.discard(action_id)
                 changed = True
+
+    for action in clean_actions:  # standing by only means something before it's done
+        if action["id"] in done:
+            action.pop("standby", None)
 
     return {
         "actions": clean_actions,

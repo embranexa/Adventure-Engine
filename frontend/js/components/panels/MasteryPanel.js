@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { html } from '../../html.js';
 import { useWorkspaceStore } from '../../store.js';
 import { ARCHETYPES, ATTRIBUTES, PHASE_STAGES, SKILL_BRANCHES } from '../../lifecycle.js';
@@ -7,60 +7,15 @@ import { skillRecord } from '../../lib/growth.js';
 import { EntityPicker } from '../EntityPicker.js';
 import { Field } from './AdventureEditor.js';
 
-// Mastery: the skills as one map. Health is the root at the centre; the four orders take a
-// quarter each, their skills grouped by school; attributes and spells ring the outside.
-// Lines: what feeds a skill (attributes), what it builds on (prerequisites), what works it
-// (spells). No levels yet: this is the topology, made and changed here.
+// Mastery: the skills as one constellation, in 3D over a magic circle. Nothing is placed by hand:
+// what's linked pulls together (what a skill builds on, the attributes that feed it, the spells
+// that work it, a shared school) and clusters form on their own; health, the root, holds the
+// centre. No levels yet: this is the topology, made and changed here. The scene: lib/masteryScene.js.
 
 const BRANCHES = /** @type {SkillBranch[]} */ (Object.keys(SKILL_BRANCHES));
-const D = Math.PI / 180;
-/** Each order's quarter (degrees, 0 = right, clockwise). @type {Record<Exclude<SkillBranch, 'root'>, number>} */
-const QUARTER = { kratos: -90, logos: 0, pathos: 90, ethos: 180 };
-/** Attributes round the rim, each near the orders it mostly feeds. */
-const RIM = /** @type {Attribute[]} */ (['strength', 'endurance', 'intellect', 'perception', 'empathy', 'charisma', 'resolve', 'dexterity']);
-const R = { root: 92, inner: 150, rows: [196, 252, 308], school: 338, order: 352, loose: 384, spell: 414, attr: 458 };
 const SKILL = /** @type {EntityType[]} */ (['skill']);
 const SPELL = /** @type {EntityType[]} */ (['spell']);
-const on = (/** @type {number} */ r, /** @type {number} */ deg) => [Math.cos(deg * D) * r, Math.sin(deg * D) * r];
-
-/** Where everything sits. @param {Entity[]} skills @param {Entity[]} spells */
-function layout(skills, spells) {
-    /** @type {Map<string, { x: number, y: number, deg: number }>} */
-    const at = new Map();
-    /** @type {{ key: string, label: string, deg: number, from: number, to: number }[]} */
-    const schools = [];
-    const byName = (/** @type {Entity} */ a, /** @type {Entity} */ b) => a.name.localeCompare(b.name);
-    const root = skills.filter((s) => s.details.branch === 'root').sort(byName);
-    root.forEach((s, i) => {
-        const [x, y] = root.length === 1 ? [0, 0] : on(root.length < 7 ? 52 : 34 + (i % 2) * 34, -90 + (i / root.length) * 360);
-        at.set(s.id, { x, y, deg: 0 });
-    });
-    for (const [branch, mid] of Object.entries(QUARTER)) {
-        const mine = skills.filter((s) => s.details.branch === branch)
-            .sort((a, b) => (a.details.school || '￿').localeCompare(b.details.school || '￿') || byName(a, b));
-        const span = 80, start = mid - span / 2;
-        mine.forEach((s, i) => {
-            const deg = start + ((i + 0.5) / mine.length) * span, r = mine.length < 4 ? R.rows[1] : R.rows[i % 3];
-            const [x, y] = on(r, deg);
-            at.set(s.id, { x, y, deg });
-        });
-        // each school: its stretch of the quarter, named at the rim
-        let i = 0;
-        while (i < mine.length) {
-            const name = mine[i].details.school ?? '';
-            let j = i;
-            while (j < mine.length && (mine[j].details.school ?? '') === name) j++;
-            const from = start + (i / mine.length) * span, to = start + (j / mine.length) * span;
-            if (name) schools.push({ key: `${branch}:${name}`, label: name, deg: (from + to) / 2, from, to });
-            i = j;
-        }
-    }
-    const loose = skills.filter((s) => !s.details.branch).sort(byName);
-    loose.forEach((s, i) => { const deg = -90 + ((i + 0.5) / loose.length) * 360, [x, y] = on(R.loose, deg); at.set(s.id, { x, y, deg }); });
-    spells.forEach((s, i) => { const deg = -84 + ((i + 0.5) / spells.length) * 360, [x, y] = on(R.spell, deg); at.set(s.id, { x, y, deg }); });
-    RIM.forEach((a, i) => { const deg = -112.5 + i * 45, [x, y] = on(R.attr, deg); at.set(a, { x, y, deg }); });
-    return { at, schools };
-}
+const LOOSE = '#8d93a0';   // a skill with no branch yet
 
 /** Does `from` already build on `to`, however far down? @param {Entity[]} skills @param {string} from @param {string} to */
 function buildsOn(skills, from, to) {
@@ -75,53 +30,74 @@ function buildsOn(skills, from, to) {
     return false;
 }
 
-/** The map. @param {{ skills: Entity[], spells: Entity[], grown: Map<string, number>, selected: string | null, show: Record<string, boolean>, onSelect: (id: string) => void }} props */
-function MasteryMap({ skills, spells, grown, selected, show, onSelect }) {
-    const { at, schools } = useMemo(() => layout(skills, spells), [skills, spells]);
+/**
+ * The graph the scene settles: skills, and (when shown) the attributes and spells, with their links.
+ * Skills sharing a school get an unseen link, so schools cluster too.
+ * @param {Entity[]} skills @param {Entity[]} spells @param {Map<string, number>} grown @param {Record<string, boolean>} show
+ */
+function graphOf(skills, spells, grown, show) {
     const ids = new Set(skills.map((s) => s.id));
-    /** @type {{ key: string, from: string, to: string, kind: 'attr' | 'req' | 'spell' }[]} */
-    const lines = [];
+    /** @type {{ id: string, kind: 'skill' | 'attr' | 'spell', label: string, color: string, size: number, root?: boolean, title?: string }[]} */
+    const nodes = skills.map((s) => {
+        const n = grown.get(s.id) ?? 0, b = s.details.branch;
+        const where = [b && `${SKILL_BRANCHES[b].label} (${SKILL_BRANCHES[b].is})`, s.details.school].filter(Boolean).join(' · ');
+        return { id: s.id, kind: /** @type {const} */ ('skill'), label: s.name, color: b ? SKILL_BRANCHES[b].color : LOOSE,
+            size: (b === 'root' ? 7 : 4.5) + Math.min(6, Math.sqrt(n) * 1.6), root: b === 'root',
+            title: `${s.name}${where ? ` · ${where}` : ''}${n ? ` · grown ${n}×` : ''}` };
+    });
+    /** @type {{ a: string, b: string, kind: 'attr' | 'req' | 'spell' | 'school' }[]} */
+    const links = [];
     for (const s of skills) {
-        if (show.attr) for (const a of s.details.attributes ?? []) lines.push({ key: `${s.id}>${a}`, from: s.id, to: a, kind: 'attr' });
-        if (show.req) for (const r of s.details.requires ?? []) if (ids.has(r)) lines.push({ key: `${s.id}>${r}`, from: s.id, to: r, kind: 'req' });
+        for (const r of s.details.requires ?? []) if (ids.has(r)) links.push({ a: s.id, b: r, kind: 'req' });
+        if (show.attr) for (const a of s.details.attributes ?? []) links.push({ a: s.id, b: a, kind: 'attr' });
     }
-    if (show.spell) for (const sp of spells) for (const k of sp.skills) if (ids.has(k)) lines.push({ key: `${sp.id}>${k}`, from: sp.id, to: k, kind: 'spell' });
-    const near = new Set(selected ? [selected, ...lines.filter((l) => l.from === selected || l.to === selected).flatMap((l) => [l.from, l.to])] : []);
-    const dim = (/** @type {string} */ id) => (selected && !near.has(id) ? ' dim' : '');
-    const color = (/** @type {Entity} */ s) => (s.details.branch ? SKILL_BRANCHES[s.details.branch].color : '#8d93a0');
+    /** @type {Map<string, string[]>} */
+    const schools = new Map();
+    for (const s of skills) if (s.details.school) schools.set(s.details.school, [...(schools.get(s.details.school) ?? []), s.id]);
+    for (const members of schools.values()) members.forEach((id, i) => { if (i) links.push({ a: members[i - 1], b: id, kind: 'school' }); });
+    if (show.attr) for (const a of /** @type {Attribute[]} */ (Object.keys(ATTRIBUTES))) {
+        nodes.push({ id: a, kind: 'attr', label: `❖ ${ATTRIBUTES[a].label}`, color: '#e6c98a', size: 5, title: ATTRIBUTES[a].hint });
+    }
+    if (show.spell) for (const sp of spells) {
+        nodes.push({ id: sp.id, kind: 'spell', label: sp.name, color: '#b48cff', size: 4.5, title: `${sp.name}: ${sp.skills.length} skill${sp.skills.length === 1 ? '' : 's'}` });
+        for (const k of sp.skills) if (ids.has(k)) links.push({ a: sp.id, b: k, kind: 'spell' });
+    }
+    return { nodes, links: show.req ? links : links.filter((l) => l.kind !== 'req') };
+}
+
+/** The constellation. @param {{ skills: Entity[], spells: Entity[], grown: Map<string, number>, selected: string | null, show: Record<string, boolean>, orbit: boolean, onSelect: (id: string | null) => void }} props */
+function MasteryMap({ skills, spells, grown, selected, show, orbit, onSelect }) {
+    const hostRef = useRef(/** @type {HTMLDivElement | null} */ (null));
+    const sceneRef = useRef(/** @type {any} */ (null));
+    const [status, setStatus] = useState(/** @type {'loading' | 'ready' | 'error'} */ ('loading'));
+    const pick = useRef(onSelect);
+    pick.current = onSelect;
+
+    // three.js + the scene load only when this panel opens
+    useEffect(() => {
+        let disposed = false;
+        // @ts-ignore -- the query string hides the module's path from the type checker
+        import('../../lib/masteryScene.js?v=1')
+            .then(({ MasteryScene }) => {
+                if (disposed || !hostRef.current) return;
+                sceneRef.current = new MasteryScene(hostRef.current, { onSelect: (/** @type {string | null} */ id) => pick.current(id) });
+                setStatus('ready');
+            })
+            .catch((err) => { console.error('[mastery] failed to start', err); if (!disposed) setStatus('error'); });
+        return () => { disposed = true; sceneRef.current?.dispose(); sceneRef.current = null; };
+    }, []);
+
+    const graph = useMemo(() => graphOf(skills, spells, grown, show), [skills, spells, grown, show]);
+    useEffect(() => { sceneRef.current?.update(graph, { selectedId: selected }); }, [graph, selected, status]);
+    useEffect(() => { sceneRef.current?.setOrbit(orbit); }, [orbit, status]);
 
     return html`
-        <svg className="mm-map" viewBox="-500 -500 1000 1000" role="img" aria-label="Skill map">
-            <defs>
-                <marker id="mm-arrow" viewBox="0 0 10 10" refX="16" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1L9 5L0 9z" fill="currentColor"></path></marker>
-            </defs>
-            <g className="mm-circle">
-                ${[R.root, R.inner, R.order + 6, R.loose + 14, R.attr + 24].map((r) => html`<circle key=${r} r=${r}></circle>`)}
-                ${[-45, 45, 135, 225].map((deg) => { const [x1, y1] = on(R.root, deg), [x2, y2] = on(R.loose + 14, deg); return html`<line key=${deg} x1=${x1} y1=${y1} x2=${x2} y2=${y2}></line>`; })}
-                <g className="mm-turn">${Array.from({ length: 96 }, (_, i) => { const [x1, y1] = on(R.attr + 24, i * 3.75), [x2, y2] = on(R.attr + (i % 4 ? 30 : 38), i * 3.75); return html`<line key=${i} x1=${x1} y1=${y1} x2=${x2} y2=${y2}></line>`; })}</g>
-                <g className="mm-turn back"><polygon points=${Array.from({ length: 5 }, (_, i) => on(R.inner - 10, -90 + i * 144).join(',')).join(' ')}></polygon></g>
-            </g>
-            ${Object.entries(QUARTER).map(([b, mid]) => { const [x, y] = on(R.order + 20, mid), o = SKILL_BRANCHES[/** @type {SkillBranch} */ (b)];
-                return html`<text key=${b} className="mm-order" x=${x} y=${y} fill=${o.color} transform=${`rotate(${mid + 90} ${x} ${y})`}>${o.label.toUpperCase()} · ${o.is}</text>`; })}
-            <text className="mm-order" x="0" y=${-R.root + 18} fill=${SKILL_BRANCHES.root.color}>ROOT · health</text>
-            ${schools.map((sc) => { const [x, y] = on(R.school, sc.deg), [a1, b1] = on(R.school - 14, sc.from + 1), [a2, b2] = on(R.school - 14, sc.to - 1);
-                return html`<g key=${sc.key} className="mm-school"><path d=${`M${a1} ${b1} A${R.school - 14} ${R.school - 14} 0 0 1 ${a2} ${b2}`}></path>
-                    <text x=${x} y=${y} transform=${`rotate(${sc.deg + 90} ${x} ${y})`}>${sc.label}</text></g>`; })}
-            ${lines.map((l) => { const a = at.get(l.from), b = at.get(l.to); if (!a || !b) return null;
-                const hot = selected && (l.from === selected || l.to === selected);
-                return html`<line key=${l.key} className=${`mm-line ${l.kind}${selected && !hot ? ' dim' : ''}${hot ? ' hot' : ''}`} x1=${a.x} y1=${a.y} x2=${b.x} y2=${b.y}
-                    markerEnd=${l.kind === 'req' ? 'url(#mm-arrow)' : undefined}></line>`; })}
-            ${RIM.map((a) => { const p = /** @type {{ x: number, y: number }} */ (at.get(a));
-                return html`<g key=${a} className=${`mm-attr${dim(a)}`}><title>${ATTRIBUTES[a].hint}</title><circle cx=${p.x} cy=${p.y} r="15"></circle><text x=${p.x} y=${p.y + 32}>❖ ${ATTRIBUTES[a].label}</text></g>`; })}
-            ${show.spell && spells.map((sp) => { const p = /** @type {{ x: number, y: number }} */ (at.get(sp.id));
-                return html`<g key=${sp.id} className=${`mm-spell${dim(sp.id)}`}><title>${sp.name}: ${sp.skills.length} skill${sp.skills.length === 1 ? '' : 's'}</title>
-                    <path d=${`M${p.x} ${p.y - 9}L${p.x + 7} ${p.y}L${p.x} ${p.y + 9}L${p.x - 7} ${p.y}Z`}></path><text x=${p.x} y=${p.y - 14}>${sp.name}</text></g>`; })}
-            ${skills.map((s) => { const p = /** @type {{ x: number, y: number }} */ (at.get(s.id)), n = grown.get(s.id) ?? 0, r = 7 + Math.min(9, Math.sqrt(n) * 2.4);
-                return html`<g key=${s.id} className=${`mm-skill${dim(s.id)}${s.id === selected ? ' sel' : ''}`} style=${{ '--c': color(s) }} onClick=${() => onSelect(s.id)}>
-                    <title>${s.name}${n ? ` · grown ${n}×` : ''}</title>
-                    ${s.id === selected && html`<circle className="mm-halo" cx=${p.x} cy=${p.y} r=${r + 9}></circle>`}
-                    <circle cx=${p.x} cy=${p.y} r=${r}></circle><text x=${p.x} y=${p.y + r + 15}>${s.name}</text></g>`; })}
-        </svg>
+        <div className="mm3">
+            <div className="mm3-host" ref=${hostRef}></div>
+            ${status === 'ready' && html`<button className="btn view-home" title="Frame everything" onClick=${() => sceneRef.current?.fit()}>⌂</button>`}
+            ${status !== 'ready' && html`<div className="map-status">${status === 'loading' ? 'Drawing the circle…' : 'Mastery failed to load (see console)'}</div>`}
+            <div className="cls-hint mm3-hint">Click a skill · left-drag: orbit · right-drag: move · scroll: zoom</div>
+        </div>
     `;
 }
 
@@ -222,6 +198,7 @@ export function MasteryPanel() {
     const selectEntity = useWorkspaceStore((s) => s.selectEntity);
     const createEntity = useWorkspaceStore((s) => s.createEntity);
     const [show, setShow] = useState({ attr: true, req: true, spell: true });
+    const [orbit, setOrbit] = useState(() => !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
     const [error, setError] = useState(/** @type {string | null} */ (null));
     const [made, setMade] = useState(0);   // a new name box after each skill
     const skills = useMemo(() => entities.filter((e) => e.type === 'skill'), [entities]);
@@ -242,10 +219,12 @@ export function MasteryPanel() {
             <div className="inv-cab mm-wrap">
                 <div className="mm-tools">
                     ${TOGGLES.map(([k, label]) => html`<button key=${k} className=${`cls-layer ${show[k] ? 'on' : ''}`} aria-pressed=${show[k]} onClick=${() => setShow({ ...show, [k]: !show[k] })}>${label}</button>`)}
+                    <button className=${`cls-layer ${orbit ? 'on' : ''}`} aria-pressed=${orbit} title="Turn slowly when left alone" onClick=${() => setOrbit(!orbit)}>⟳ Orbit</button>
                     <span className="mm-count">${skills.length} skill${skills.length === 1 ? '' : 's'}</span>
                 </div>
                 ${skills.length
-                    ? html`<${MasteryMap} skills=${skills} spells=${spells} grown=${grown} selected=${selected?.id ?? null} show=${show} onSelect=${(/** @type {string} */ id) => selectEntity(id === selected?.id ? null : id)} />`
+                    ? html`<${MasteryMap} skills=${skills} spells=${spells} grown=${grown} selected=${selected?.id ?? null} show=${show} orbit=${orbit}
+                        onSelect=${(/** @type {string | null} */ id) => selectEntity(id === selected?.id ? null : id)} />`
                     : html`<div className="nc-empty">No skills yet<small>Make the first one on the right</small></div>`}
             </div>
             <div className="inv-side">
@@ -255,7 +234,7 @@ export function MasteryPanel() {
                 </section>
                 ${selected
                     ? html`<${SkillSheet} key=${selected.id} skill=${selected} skills=${skills} spells=${spells} onSelect=${selectEntity} />`
-                    : html`<section className="nec-pane"><p className="nec-dim">Click a skill on the map to see where it sits and what it connects to. Skills without a branch wait on the outer ring.</p></section>`}
+                    : html`<section className="nec-pane"><p className="nec-dim">Click a skill to see where it sits and what it connects to. What’s linked pulls together, so clusters form on their own; skills without a branch glow grey.</p></section>`}
             </div>
         </div></div>
     `;

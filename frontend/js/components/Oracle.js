@@ -48,9 +48,10 @@ export function Oracle() {
 
         // targets: quests chosen in the Crucible, not done yet
         const live = pins.flatMap((p) => { const a = adventures.find((x) => x.id === p.adventure), q = a?.roadmap?.actions.find((x) => x.id === p.action);
-            return a && q && !a.roadmap?.done.includes(q.id) ? [{ a, q }] : []; });
+            return a && q && !a.roadmap?.done.includes(q.id) ? [{ a, q }] : []; })
+            .sort((x, y) => Number(!!x.q.standby) - Number(!!y.q.standby)); // lead with one you can act on
         out.push({ key: 'targets', glyph: '◎', level: live.length ? 0 : 1, text: live.length ? `${live.length} target${live.length === 1 ? '' : 's'} · ${live[0].q.title}` : 'No targets',
-            title: live.map(({ a, q }) => `${q.title} (${a.title})`).join('\n') || 'Choose quests to work on in the Crucible', open: open('quests') });
+            title: live.map(({ a, q }) => `${q.standby ? '⧖ ' : ''}${q.title} (${a.title})`).join('\n') || 'Choose quests to work on in the Crucible', open: open('quests') });
 
         // bottleneck: the living adventure held longest in its phase (the Hopper's queue aside)
         const held = adventures.filter((a) => SEEKING_PHASES.includes(a.phase) && a.phase !== 'queued' && a.phase_changed_at)
