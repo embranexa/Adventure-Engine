@@ -1,8 +1,17 @@
+[centrifuge]
+- embed autonomous filter
+
 [utility]
 - port card deck to be printed { archetypes, items, adventures, ... }
 
-[dungeon]
-- module/function to farm experience: conversation advancement, rejection/humiliation exposure therapy, networking, etc
+[anvil]
+- levels?
+- delete link
+- tidy up topology
+- action stand by status
 
-[athanor]
-- link patrons/archetypes to adventures?
+[mastery]
+- zoom, rotate, orbital navigation
+- 2d vs 3d?
+- topological dynamics/clustering
+- schools

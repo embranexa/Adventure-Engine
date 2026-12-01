@@ -9,7 +9,11 @@
  *   ready   half full of pulsing alloy        (a bottleneck: the next thing to do)
  *   done    full of glowing animus; its pipes carry it onward
  *
- *   scene.update(analysis, { selectedId, linkFromId, refit })
+ *   standing by (a ready quest set by hand: only waiting is left): the liquid holds still and a
+ *   ring sinks down the glass like sand in a timer
+ *   target (chosen in the Crucible): a magic circle turns above the still
+ *
+ *   scene.update(analysis, { selectedId, linkFromId, targetIds, refit })
  *   scene.celebrate()      // every still flares (the roadmap is complete)
  *   scene.dispose()
  *
@@ -21,6 +25,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { splitTitle } from './quests.js';
 import { deferredResize, isResizing, viewOf } from './resizing.js';
+import { magicCircleCanvases } from './magicCircle.js';
 
 const LAYER_X = 66;       // spacing between steps (left to right)
 const ROW_Z = 52;         // spacing between actions in the same step
@@ -29,6 +34,10 @@ const COLUMN_R = 6.5;
 const BASE_H = 3;
 const FRUSTUM = 240;      // world units shown vertically at zoom 1
 const VIEW_DIR = new THREE.Vector3(1, 0.95, 1.05).normalize();
+const SIGIL_Y = BASE_H + COLUMN_H + 17;   // a target's magic circle floats here, facing you
+const SIGIL_R = 13;
+const SIGIL = 0xffd27a;                   // target gold
+const LABEL_Y = BASE_H + COLUMN_H + 9;    // labels sit above this (higher over a sigil)
 
 // Action colours follow the adventure's matter (roadmapColors in roadmap.js, set through
 // setColors): incomplete actions burn in `todo`, complete ones in `done`. Default: alloy
@@ -45,9 +54,12 @@ const STEEL_EDGE = 0x7a808a;
  */
 function looks(todo, done) {
     const t = new THREE.Color(todo), d = new THREE.Color(done), white = new THREE.Color(0xffffff);
+    const ash = t.clone().lerp(new THREE.Color(SHADE), 0.7); // standing by: the todo colour, mostly greyed out
     const hex = (c) => c.getHex();
     return {
         locked: { fill: 0.05, liquid: hex(t.clone().multiplyScalar(0.16)), light: hex(t.clone().multiplyScalar(0.5)), emissive: 0.5, ring: hex(t.clone().multiplyScalar(0.38)), ringOpacity: 0.55, glow: 0 },
+        // standing by: muted so the eye passes over it to what needs you, still visibly there
+        standby: { fill: 0.45, liquid: hex(ash.clone().multiplyScalar(0.35)), light: hex(ash.clone().multiplyScalar(0.6)), emissive: 0.4, ring: hex(ash.clone().multiplyScalar(0.55)), ringOpacity: 0.45, glow: 0.05 },
         ready: { fill: 0.45, liquid: hex(t.clone().multiplyScalar(0.5)), light: hex(t), emissive: 0.85, ring: hex(t), ringOpacity: 0.9, glow: 0.38 },
         done: { fill: 1, liquid: hex(d.clone().multiplyScalar(0.5)), light: hex(d), emissive: 1, ring: hex(d.clone().lerp(white, 0.35)), ringOpacity: 1, glow: 0.5 },
     };
@@ -164,6 +176,8 @@ export class AlembicScene {
         pipe.rotateX(Math.PI / 2); // along +Z, scaled to length
         const cone = new THREE.ConeGeometry(2.4, 6, 6);
         cone.rotateX(Math.PI / 2);
+        const circles = magicCircleCanvases(256); // small: drawn small, its lines stay bold
+        const tex = (/** @type {HTMLCanvasElement} */ c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
 
         return {
             glow,
@@ -175,6 +189,9 @@ export class AlembicScene {
             cap: new THREE.CylinderGeometry(COLUMN_R + 1.2, COLUMN_R + 1.2, 1.6, 6),
             pipe,
             cone,
+            sigilOuter: tex(circles.outer),
+            sigilInner: tex(circles.inner),
+            sand: new THREE.TorusGeometry(COLUMN_R + 0.6, 0.35, 6, 6),
             steel: new THREE.MeshStandardMaterial({ color: STEEL, metalness: 0.75, roughness: 0.42 }),
             pipeIdle: new THREE.MeshStandardMaterial({ color: 0x3a3e45, metalness: 0.7, roughness: 0.45 }),
             pipeLit: new THREE.MeshStandardMaterial({ color: 0x6b1a20, emissive: ANIMUS, emissiveIntensity: 0.55, metalness: 0.4, roughness: 0.4 }),  // recoloured by setColors
@@ -220,9 +237,10 @@ export class AlembicScene {
      * @param {import('./roadmap.js').RoadmapAnalysis} analysis
      * @param {{ selectedId?: string | null, linkFromId?: string | null, refit?: boolean }} [opts]
      */
-    update(analysis, { selectedId = null, linkFromId = null, refit = false } = {}) {
+    update(analysis, { selectedId = null, linkFromId = null, targetIds = [], refit = false } = {}) {
         this.selectedId = selectedId;
         this.linkFromId = linkFromId;
+        const targets = new Set(targetIds);
         const ids = new Set(analysis.actions.map((a) => a.id));
         for (const [id, node] of this.nodes) {
             if (!ids.has(id)) this._removeNode(id, node);
@@ -242,7 +260,11 @@ export class AlembicScene {
             node.labelTitle.textContent = subject || verb;
             node.label.classList.toggle('noverb', !verb);
             node.label.title = `${info.id} · ${info.title}`;
-            this._setState(node, info.state);
+            this._setState(node, info.standby ? 'standby' : info.state);
+            node.standby = info.standby;
+            node.targeted = targets.has(info.id) && info.state !== 'done';
+            node.label.dataset.target = node.targeted ? '1' : '';
+            node.label.title = `${info.id} · ${info.title}${info.standby ? ' · standing by' : ''}${node.targeted ? ' · target' : ''}`;
         }
 
         this._rebuildEdges(analysis);
@@ -296,8 +318,26 @@ export class AlembicScene {
         const halo = this._glow(0xffffff, 40, 0); // selection / link-source halo at the base
         halo.position.y = 2;
 
+        // standing by: a ring that sinks down the glass, like sand in a timer
+        const sand = new THREE.Mesh(S.sand, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+        sand.rotation.x = Math.PI / 2;
+        sand.rotation.z = Math.PI / 6; // flats line up with the hexagonal glass
+        sand.visible = false;
+
+        // target: a magic circle (two counter-turning layers) floating above the cap
+        const sigilMat = (map) => new THREE.SpriteMaterial({ map, color: SIGIL, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+        const sigil = new THREE.Group();
+        const sigilOuter = new THREE.Sprite(sigilMat(S.sigilOuter));
+        const sigilInner = new THREE.Sprite(sigilMat(S.sigilInner));
+        sigilOuter.scale.setScalar(SIGIL_R * 2);
+        sigilInner.scale.setScalar(SIGIL_R * 2 * 0.78);
+        const sigilGlow = this._glow(SIGIL, SIGIL_R * 2.6, 0);
+        sigil.add(sigilOuter, sigilInner, sigilGlow);
+        sigil.position.y = SIGIL_Y;
+        sigil.visible = false;
+
         for (const m of [base, glass, liquid, cap]) m.userData.id = info.id;
-        group.add(base, ring, glass, edges, liquid, cap, glow, halo);
+        group.add(base, ring, glass, edges, liquid, cap, glow, halo, sand, sigil);
         this.nodeGroup.add(group);
 
         const label = el('div', 'alm-label');
@@ -312,6 +352,7 @@ export class AlembicScene {
 
         const node = {
             id: info.id, group, ring, glass, liquid, glow, halo, label, labelId, labelTitle,
+            sand, sigil, sigilOuter, sigilInner, sigilGlow, standby: false, targeted: false, sigilOn: 0, sandOn: 0,
             target: new THREE.Vector3(x, 0, z), fill: 0, state: null, flare: 0, phase: Math.random() * Math.PI * 2,
         };
         this.nodes.set(info.id, node);
@@ -358,7 +399,7 @@ export class AlembicScene {
         node.liquid.material.emissive.setHex(look.light);
         node.glow.material.color.setHex(look.light);
         node.ring.material.color.setHex(look.ring);
-        node.glass.material.opacity = state === 'locked' ? 0.07 : 0.12;
+        node.glass.material.opacity = state === 'locked' || state === 'standby' ? 0.06 : 0.12;
         node.label.dataset.state = state;
         if (state === 'done' && !wasDone && !quiet && node.fill > 0) node.flare = 1; // just completed: flare
     }
@@ -490,10 +531,38 @@ export class AlembicScene {
             node.liquid.scale.y = Math.max(0.01, node.fill * (COLUMN_H - 1.2));
             node.flare = Math.max(0, node.flare - dt * 0.9);
 
-            const pulse = node.state === 'ready' ? 0.5 + 0.5 * Math.sin(this.time * 3 + node.phase) : 1;
+            // ready pulses; standing by holds still (nothing for you to do but wait)
+            const pulsing = node.state === 'ready';
+            const pulse = pulsing ? 0.5 + 0.5 * Math.sin(this.time * 3 + node.phase) : 1;
+            const held = node.state === 'standby';
             // capped: past ~1.1 the red channel clips and the hue drifts toward yellow-white
-            node.liquid.material.emissiveIntensity = Math.min(1.1, look.emissive * (node.state === 'ready' ? 0.6 + 0.4 * pulse : 1) + node.flare * 0.3);
-            node.glow.material.opacity = look.glow * (node.state === 'ready' ? 0.45 + 0.55 * pulse : 1) + node.flare * 0.8;
+            node.liquid.material.emissiveIntensity = Math.min(1.1, look.emissive * (pulsing ? 0.6 + 0.4 * pulse : 1) + node.flare * 0.3);
+            node.glow.material.opacity = look.glow * (pulsing ? 0.45 + 0.55 * pulse : 1) + node.flare * 0.8;
+
+            // the sand ring: sinks from the cap to the liquid, over and over
+            node.sandOn += ((held ? 1 : 0) - node.sandOn) * k;
+            node.sand.visible = node.sandOn > 0.01;
+            if (node.sand.visible) {
+                const t = ((this.time * 0.12 + node.phase) % 1); // slow: nothing to hurry
+                const top = BASE_H + COLUMN_H - 1, bottom = BASE_H + 0.4 + node.fill * (COLUMN_H - 1.2) + 0.6;
+                node.sand.position.y = top + (bottom - top) * t;
+                node.sand.material.color.setHex(look.light);
+                node.sand.material.opacity = node.sandOn * 0.45 * Math.sin(Math.PI * t); // faint: a reminder, not a call
+            }
+
+            // the target's magic circle: fades in, turns, breathes
+            node.sigilOn += ((node.targeted ? 1 : 0) - node.sigilOn) * k * 0.6;
+            node.sigil.visible = node.sigilOn > 0.01;
+            if (node.sigil.visible) {
+                const breathe = 0.5 + 0.5 * Math.sin(this.time * 1.6 + node.phase);
+                node.sigil.position.y = SIGIL_Y + Math.sin(this.time * 1.1 + node.phase) * 0.8;
+                node.sigil.scale.setScalar(0.6 + 0.4 * node.sigilOn);
+                node.sigilOuter.material.rotation = this.time * 0.35;
+                node.sigilInner.material.rotation = -this.time * 0.6;
+                node.sigilOuter.material.opacity = node.sigilOn * (0.8 + 0.2 * breathe);
+                node.sigilInner.material.opacity = node.sigilOn;
+                node.sigilGlow.material.opacity = node.sigilOn * (0.3 + 0.15 * breathe);
+            }
             node.glow.scale.setScalar(34 + node.flare * 30);
             node.glow.position.y = BASE_H + Math.max(4, node.fill * COLUMN_H) + 2;
 
@@ -555,7 +624,7 @@ export class AlembicScene {
         const w = this.container.clientWidth, h = this.container.clientHeight;
         for (const node of this.nodes.values()) {
             this._v.copy(node.group.position);
-            this._v.y = BASE_H + COLUMN_H + 9;
+            this._v.y = LABEL_Y + node.sigilOn * (SIGIL_Y - LABEL_Y + SIGIL_R * 0.9); // clear of a target's circle
             this._v.project(this.camera);
             const off = this._v.z > 1 || Math.abs(this._v.x) > 1.2 || Math.abs(this._v.y) > 1.2;
             node.label.style.display = off ? 'none' : '';

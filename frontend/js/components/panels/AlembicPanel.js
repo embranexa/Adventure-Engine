@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { html } from '../../html.js';
 import { useWorkspaceStore } from '../../store.js';
 import {
-    addAction, analyze, orEmpty, promotionTarget, removeAction, renameAction, roadmapColors, setNotes, setSkills, toggleDone, toggleLink,
+    addAction, analyze, orEmpty, promotionTarget, removeAction, renameAction, roadmapColors, setNotes, setSkills, setStandby, toggleDone, toggleLink,
 } from '../../lib/roadmap.js';
 import { FIRST_VERB, joinTitle, splitTitle } from '../../lib/quests.js';
 import { BountyControl } from '../BountyControl.js';
@@ -14,13 +14,13 @@ import { focusedWindow } from '../../lib/windows.js';
 const SKILL = /** @type {EntityType[]} */ (['skill']);
 
 /**
- * Controls for the selected quest: its verb and subject, complete/undo, link, add the next quest,
- * delete, the skills it practices, and its notes (free text, saved when you leave the box; shown in the Crucible).
- * @param {{ info: import('../../lib/roadmap.js').ActionInfo, linking: boolean, pinned: boolean, onPin: () => void, waiting: string[],
+ * Controls for the selected quest: its verb and subject, complete/undo, stand by, target, link, add the next
+ * quest, delete, the skills it practices, and its notes (free text, saved when you leave the box; shown in the Crucible).
+ * @param {{ info: import('../../lib/roadmap.js').ActionInfo, linking: boolean, pinned: boolean, onPin: () => void, onStandby: () => void, waiting: string[],
  *           onRename: (t: string) => void, onNotes: (t: string) => void, onSkills: (ids: string[]) => void, onToggle: () => void, onLink: () => void,
  *           onAddNext: () => void, onDelete: () => void, autoFocus: boolean }} props
  */
-function ActionBar({ info, linking, pinned, onPin, waiting, onRename, onNotes, onSkills, onToggle, onLink, onAddNext, onDelete, autoFocus }) {
+function ActionBar({ info, linking, pinned, onPin, onStandby, waiting, onRename, onNotes, onSkills, onToggle, onLink, onAddNext, onDelete, autoFocus }) {
     const { verb, subject } = splitTitle(info.title);
     const [draft, setDraft] = useState(subject);
     const [notes, setNotesDraft] = useState(info.notes);
@@ -47,7 +47,7 @@ function ActionBar({ info, linking, pinned, onPin, waiting, onRename, onNotes, o
     };
     return html`
         <div className="alm-bar" onPointerDown=${(/** @type {Event} */ e) => e.stopPropagation()}>
-            <span className=${`alm-bar-id state-${info.state}`}>${info.id}</span>
+            <span className=${`alm-bar-id state-${info.state}${info.standby ? ' standby' : ''}`}>${info.id}</span>
             <${VerbSelect} key=${info.id} kind="quest" verb=${verb} onPick=${apply} />
             <input
                 ref=${inputRef}
@@ -68,6 +68,8 @@ function ActionBar({ info, linking, pinned, onPin, waiting, onRename, onNotes, o
                 : html`<button className=${`btn alm-complete ${info.state}`} onClick=${onToggle}>
                     ${info.state === 'done' ? '↺ Undo' : '✓ Complete'}
                   </button>`}
+            ${info.state === 'ready' && html`<button className=${`btn alm-standby ${info.standby ? 'on' : ''}`} aria-pressed=${info.standby} onClick=${onStandby}
+                title=${info.standby ? 'Standing by: you’ve done your part, only waiting is left. Click to take it off' : 'Stand by: you’ve done your part and only waiting is left (an order placed, a reply due). It still blocks what comes after until you complete it'}>⧖ ${info.standby ? 'Standing by' : 'Stand by'}</button>`}
             ${info.state === 'ready' && html`<button className=${`btn alm-pin ${pinned ? 'on' : ''}`} aria-pressed=${pinned} onClick=${onPin}
                 title=${pinned ? 'No longer a target' : 'Target it: to the top of the Crucible. Its adventure becomes alloy'}>◎ ${pinned ? 'Targeted' : 'Target'}</button>`}
             <button className=${`btn ${linking ? 'on' : ''}`} onClick=${onLink}
@@ -168,7 +170,7 @@ export function AlembicPanel() {
         // ?v= forces one fresh download past a copy cached before the server sent
         // Cache-Control: no-cache (a hard reload doesn't bypass the cache for lazy imports).
         // @ts-ignore -- the query string hides the module's path from the type checker
-        import('../../lib/alembicScene.js?v=4')
+        import('../../lib/alembicScene.js?v=6')
             .then(({ AlembicScene }) => {
                 if (disposed || !hostRef.current) return;
                 sceneRef.current = new AlembicScene(hostRef.current, {
@@ -188,14 +190,18 @@ export function AlembicPanel() {
         };
     }, []);
 
+    // targets (chosen in the Crucible) wear a magic circle above their still
+    const targetIds = pins.filter((p) => p.adventure === adventure?.id).map((p) => p.action);
+    const targetKey = targetIds.join('|');
+
     // the actions' colours follow the adventure's matter (roadmapColors)
     const colors = roadmapColors(adventure?.phase ?? 'decomposing');
     useEffect(() => {
         if (!sceneRef.current) return;
         sceneRef.current.setColors(colors.todo, colors.done);
-        sceneRef.current.update(analysis, { selectedId: selected, linkFromId: linkFrom, refit });
+        sceneRef.current.update(analysis, { selectedId: selected, linkFromId: linkFrom, targetIds: targetIds, refit });
         shownId.current = adventure?.id ?? null;
-    }, [analysis, selected, linkFrom, status, adventure?.id, colors.todo, colors.done, verbs]);
+    }, [analysis, selected, linkFrom, status, adventure?.id, colors.todo, colors.done, verbs, targetKey]);
 
     // finishing the last action makes every still flare
     const wasComplete = useRef({ id: /** @type {string | null} */ (null), complete: false });
@@ -250,7 +256,7 @@ export function AlembicPanel() {
                 <div className="alm-hud" onPointerDown=${(/** @type {Event} */ e) => e.stopPropagation()}>
                     ${analysis.total > 0 && html`
                         <span className="alm-progress" title=${`${analysis.bottlenecks.length} ready now`}>
-                            <b>${analysis.doneCount}</b> / ${analysis.total} hammered
+                            <b>${analysis.doneCount}</b> / ${analysis.total} hammered${analysis.actions.some((a) => a.standby) ? ` · ${analysis.actions.filter((a) => a.standby).length} standing by` : ''}
                             <span className="alm-meter"><i style=${{ width: `${pct}%` }}></i></span>
                         </span>
                     `}
@@ -281,6 +287,7 @@ export function AlembicPanel() {
                             waiting=${selectedInfo.parents.filter((p) => analysis.byId.get(p)?.state !== 'done').map((p) => `${p} ${titles.get(p) ?? ''}`.trim())}
                             pinned=${pins.some((p) => p.adventure === adventure.id && p.action === selectedInfo.id)}
                             onPin=${() => togglePin(adventure.id, selectedInfo.id)}
+                            onStandby=${() => save(setStandby(roadmap, selectedInfo.id, !selectedInfo.standby))}
                             linking=${linkFrom === selectedInfo.id}
                             autoFocus=${focusTitle}
                             onRename=${(/** @type {string} */ t) => save(renameAction(roadmap, selectedInfo.id, t))}

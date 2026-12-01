@@ -243,7 +243,8 @@ type AdventureChanges = Partial<{
 /** An adventure's action roadmap: a dependency graph (backend/services/roadmap.py). */
 interface Roadmap {
     /** notes: optional free text per action (the Anvil's action bar; shown in the Crucible). */
-    actions: { id: string; title: string; notes?: string; /** ids of the skills it practices */ skills?: string[] }[];
+    actions: { id: string; title: string; notes?: string; /** ids of the skills it practices */ skills?: string[];
+        /** Standing by: set by hand when only waiting is left; still blocks what comes after. */ standby?: boolean }[];
     /** [a, b]: a must be done before b. */
     edges: [string, string][];
     /** Ids of completed actions. */
