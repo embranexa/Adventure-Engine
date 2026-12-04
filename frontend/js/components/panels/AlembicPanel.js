@@ -3,6 +3,7 @@ import { html } from '../../html.js';
 import { useWorkspaceStore } from '../../store.js';
 import {
     addAction, analyze, orEmpty, promotionTarget, removeAction, renameAction, roadmapColors, setNotes, setSkills, setStandby, toggleDone, toggleLink,
+    trace as traceChain,
 } from '../../lib/roadmap.js';
 import { FIRST_VERB, joinTitle, splitTitle } from '../../lib/quests.js';
 import { BountyControl } from '../BountyControl.js';
@@ -13,14 +14,24 @@ import { focusedWindow } from '../../lib/windows.js';
 
 const SKILL = /** @type {EntityType[]} */ (['skill']);
 
+/** @typedef {'ready' | 'target' | 'standby' | 'done'} QuestStatus */
+const STATUS = /** @type {{ key: QuestStatus, label: string, hint: string }[]} */ ([
+    { key: 'ready', label: '● Ready', hint: 'Ready: nothing in its way' },
+    { key: 'target', label: '◎ Target', hint: 'Target: to the top of the Crucible. Its adventure becomes alloy' },
+    { key: 'standby', label: '⧖ Standing by', hint: 'Standing by: you’ve done your part, only waiting is left (an order placed, a reply due). It still blocks what comes after until you complete it, and it is no longer a target' },
+    { key: 'done', label: '✓ Done', hint: 'Done' },
+]);
+
 /**
- * Controls for the selected quest: its verb and subject, complete/undo, stand by, target, link, add the next
- * quest, delete, the skills it practices, and its notes (free text, saved when you leave the box; shown in the Crucible).
- * @param {{ info: import('../../lib/roadmap.js').ActionInfo, linking: boolean, pinned: boolean, onPin: () => void, onStandby: () => void, waiting: string[],
- *           onRename: (t: string) => void, onNotes: (t: string) => void, onSkills: (ids: string[]) => void, onToggle: () => void, onLink: () => void,
+ * Controls for the selected quest: its verb and subject, its status (ready, target, standing by, done), what it
+ * waits on and holds up, link, add the next quest, delete, the skills it practices, and its notes (free text, saved
+ * when you leave the box; shown in the Crucible).
+ * @param {{ info: import('../../lib/roadmap.js').ActionInfo, linking: boolean, status: QuestStatus, onStatus: (s: QuestStatus) => void, waiting: string[],
+ *           trace: 'up' | 'down' | null, upCount: number, downCount: number, onTrace: (way: 'up' | 'down') => void,
+ *           onRename: (t: string) => void, onNotes: (t: string) => void, onSkills: (ids: string[]) => void, onLink: () => void,
  *           onAddNext: () => void, onDelete: () => void, autoFocus: boolean }} props
  */
-function ActionBar({ info, linking, pinned, onPin, onStandby, waiting, onRename, onNotes, onSkills, onToggle, onLink, onAddNext, onDelete, autoFocus }) {
+function ActionBar({ info, linking, status, onStatus, waiting, trace, upCount, downCount, onTrace, onRename, onNotes, onSkills, onLink, onAddNext, onDelete, autoFocus }) {
     const { verb, subject } = splitTitle(info.title);
     const [draft, setDraft] = useState(subject);
     const [notes, setNotesDraft] = useState(info.notes);
@@ -65,13 +76,16 @@ function ActionBar({ info, linking, pinned, onPin, onStandby, waiting, onRename,
             />
             ${info.state === 'locked'
                 ? html`<span className="alm-bar-locked" title=${`Waiting on: ${waiting.join(', ')}`}>Locked</span>`
-                : html`<button className=${`btn alm-complete ${info.state}`} onClick=${onToggle}>
-                    ${info.state === 'done' ? '↺ Undo' : '✓ Complete'}
-                  </button>`}
-            ${info.state === 'ready' && html`<button className=${`btn alm-standby ${info.standby ? 'on' : ''}`} aria-pressed=${info.standby} onClick=${onStandby}
-                title=${info.standby ? 'Standing by: you’ve done your part, only waiting is left. Click to take it off' : 'Stand by: you’ve done your part and only waiting is left (an order placed, a reply due). It still blocks what comes after until you complete it'}>⧖ ${info.standby ? 'Standing by' : 'Stand by'}</button>`}
-            ${info.state === 'ready' && html`<button className=${`btn alm-pin ${pinned ? 'on' : ''}`} aria-pressed=${pinned} onClick=${onPin}
-                title=${pinned ? 'No longer a target' : 'Target it: to the top of the Crucible. Its adventure becomes alloy'}>◎ ${pinned ? 'Targeted' : 'Target'}</button>`}
+                : html`<select className=${`alm-status ${status}`} value=${status} aria-label="Quest status"
+                    title=${STATUS.find((x) => x.key === status)?.hint}
+                    onChange=${(/** @type {any} */ e) => onStatus(e.target.value)}>
+                    ${STATUS.filter((x) => info.state !== 'done' || x.key === 'done' || x.key === 'ready').map((x) => html`
+                        <option key=${x.key} value=${x.key}>${info.state === 'done' && x.key === 'ready' ? '↺ Not done' : x.label}</option>`)}
+                  </select>`}
+            <button className=${`btn ${trace === 'up' ? 'on' : ''}`} aria-pressed=${trace === 'up'} disabled=${!upCount} onClick=${() => onTrace('up')}
+                title="Held up by: light every unfinished quest it waits on, all the way back">⇠ Blocked by${upCount ? ` ${upCount}` : ''}</button>
+            <button className=${`btn ${trace === 'down' ? 'on' : ''}`} aria-pressed=${trace === 'down'} disabled=${!downCount} onClick=${() => onTrace('down')}
+                title="Holds up: light every unfinished quest waiting on it, all the way forward">Holds up${downCount ? ` ${downCount}` : ''} ⇢</button>
             <button className=${`btn ${linking ? 'on' : ''}`} onClick=${onLink}
                 title="Then click another quest to make it come after this one (click a linked one to unlink)">⟶ Link</button>
             <button className="btn" onClick=${onAddNext} title="Add a quest that comes after this one">+ Next</button>
@@ -115,6 +129,10 @@ export function AlembicPanel() {
     const [linkFrom, setLinkFrom] = useState(/** @type {string | null} */ (null));
     const [notice, setNotice] = useState(/** @type {string | null} */ (null));
     const [focusTitle, setFocusTitle] = useState(false);
+    const [pipes, setPipes] = useState(() => (localStorage.getItem('anvil.pipes') === 'spline' ? 'spline' : 'square'));
+    useEffect(() => { localStorage.setItem('anvil.pipes', pipes); sceneRef.current?.setPipeStyle(pipes); }, [pipes, status]);
+    const [trace, setTrace] = useState(/** @type {'up' | 'down' | null} */ (null));
+    useEffect(() => setTrace(null), [selected, adventure?.id]);
 
     // a new adventure: drop the action selection, reframe the view
     const shownId = useRef(/** @type {string | null} */ (null));
@@ -170,7 +188,7 @@ export function AlembicPanel() {
         // ?v= forces one fresh download past a copy cached before the server sent
         // Cache-Control: no-cache (a hard reload doesn't bypass the cache for lazy imports).
         // @ts-ignore -- the query string hides the module's path from the type checker
-        import('../../lib/alembicScene.js?v=10')
+        import('../../lib/alembicScene.js?v=12')
             .then(({ AlembicScene }) => {
                 if (disposed || !hostRef.current) return;
                 sceneRef.current = new AlembicScene(hostRef.current, {
@@ -190,18 +208,25 @@ export function AlembicPanel() {
         };
     }, []);
 
-    // targets (chosen in the Crucible) wear a magic circle above their still
+    // targets (chosen here or in the Crucible) stand in a spotlight
     const targetIds = pins.filter((p) => p.adventure === adventure?.id).map((p) => p.action);
     const targetKey = targetIds.join('|');
+
+    // what the selected quest waits on and holds up (unfinished only); the chosen one is lit
+    const chains = useMemo(() => (selected && analysis.byId.has(selected)
+        ? { up: traceChain(analysis, selected, 'up'), down: traceChain(analysis, selected, 'down') }
+        : { up: [], down: [] }), [analysis, selected]);
+    const traceIds = trace ? chains[trace] : null;
+    const traceKey = trace ? `${trace}:${traceIds?.join('|')}` : '';
 
     // the actions' colours follow the adventure's matter (roadmapColors)
     const colors = roadmapColors(adventure?.phase ?? 'decomposing');
     useEffect(() => {
         if (!sceneRef.current) return;
         sceneRef.current.setColors(colors.todo, colors.done);
-        sceneRef.current.update(analysis, { selectedId: selected, linkFromId: linkFrom, targetIds: targetIds, refit });
+        sceneRef.current.update(analysis, { selectedId: selected, linkFromId: linkFrom, targetIds, traceIds, refit });
         shownId.current = adventure?.id ?? null;
-    }, [analysis, selected, linkFrom, status, adventure?.id, colors.todo, colors.done, verbs, targetKey]);
+    }, [analysis, selected, linkFrom, status, adventure?.id, colors.todo, colors.done, verbs, targetKey, traceKey]);
 
     // finishing the last action makes every still flare
     const wasComplete = useRef({ id: /** @type {string | null} */ (null), complete: false });
@@ -229,6 +254,22 @@ export function AlembicPanel() {
         setSelected(id);
         setLinkFrom(null);
         setFocusTitle(true);
+    };
+
+    /**
+     * Set a quest's status. Standing by takes it off the targets (its adventure stays alloy:
+     * backend/services/roadmap.py); done and undone go through the roadmap like a double-click.
+     * @param {import('../../lib/roadmap.js').ActionInfo} info @param {QuestStatus} next
+     */
+    const changeStatus = (info, next) => {
+        if (!adventure) return;
+        if (next === 'done' || info.state === 'done') {
+            if ((next === 'done') !== (info.state === 'done')) handlers.current.activate(info.id);
+            return;
+        }
+        if (info.standby !== (next === 'standby')) save(setStandby(roadmap, info.id, next === 'standby'));
+        const pinned = pins.some((p) => p.adventure === adventure.id && p.action === info.id);
+        if (pinned !== (next === 'target')) togglePin(adventure.id, info.id);
     };
 
     const target = adventure ? promotionTarget(adventure.phase) : null;
@@ -262,6 +303,8 @@ export function AlembicPanel() {
                     `}
                     <button className="cls-layer" onClick=${() => add(null)} title="Add a quest that doesn't depend on anything">+ Quest</button>
                     <button className="cls-layer" onClick=${() => showPanel('scripter')} title="Edit the roadmap as text in the Scripter">Script ⟶</button>
+                    <button className="cls-layer" onClick=${() => setPipes(pipes === 'square' ? 'spline' : 'square')}
+                        title=${`Pipes run ${pipes === 'square' ? 'square' : 'as curves'}: click for ${pipes === 'square' ? 'curves' : 'square'}`}>${pipes === 'square' ? '⌐ Square' : '∿ Spline'}</button>
                     <${BountyControl} key=${adventure.id} adventure=${adventure} />
                 </div>
 
@@ -285,15 +328,18 @@ export function AlembicPanel() {
                         <${ActionBar}
                             info=${selectedInfo}
                             waiting=${selectedInfo.parents.filter((p) => analysis.byId.get(p)?.state !== 'done').map((p) => `${p} ${titles.get(p) ?? ''}`.trim())}
-                            pinned=${pins.some((p) => p.adventure === adventure.id && p.action === selectedInfo.id)}
-                            onPin=${() => togglePin(adventure.id, selectedInfo.id)}
-                            onStandby=${() => save(setStandby(roadmap, selectedInfo.id, !selectedInfo.standby))}
+                            status=${selectedInfo.state === 'done' ? 'done' : selectedInfo.standby ? 'standby'
+                                : pins.some((p) => p.adventure === adventure.id && p.action === selectedInfo.id) ? 'target' : 'ready'}
+                            onStatus=${(/** @type {QuestStatus} */ next) => changeStatus(selectedInfo, next)}
+                            trace=${trace}
+                            upCount=${chains.up.length}
+                            downCount=${chains.down.length}
+                            onTrace=${(/** @type {'up' | 'down'} */ way) => setTrace(trace === way ? null : way)}
                             linking=${linkFrom === selectedInfo.id}
                             autoFocus=${focusTitle}
                             onRename=${(/** @type {string} */ t) => save(renameAction(roadmap, selectedInfo.id, t))}
                             onNotes=${(/** @type {string} */ t) => save(setNotes(roadmap, selectedInfo.id, t))}
                             onSkills=${(/** @type {string[]} */ ids) => save(setSkills(roadmap, selectedInfo.id, ids))}
-                            onToggle=${() => handlers.current.activate(selectedInfo.id)}
                             onLink=${() => setLinkFrom(linkFrom === selectedInfo.id ? null : selectedInfo.id)}
                             onAddNext=${() => add(selectedInfo.id)}
                             onDelete=${() => { save(removeAction(roadmap, selectedInfo.id)); setSelected(null); }}

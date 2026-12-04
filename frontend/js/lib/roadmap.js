@@ -84,7 +84,7 @@ function cascade(roadmap) {
  * @typedef {{ id: string, title: string, notes: string, skills: string[], parents: string[], children: string[],
  *             state: ActionState, standby: boolean, layer: number, row: number, slot: number }} ActionInfo
  * @typedef {{ actions: ActionInfo[], byId: Map<string, ActionInfo>, layers: string[][], depth: [number, number],
- *             total: number, doneCount: number, bottlenecks: ActionInfo[], complete: boolean }} RoadmapAnalysis
+ *             routes: Map<string, number[]>, total: number, doneCount: number, bottlenecks: ActionInfo[], complete: boolean }} RoadmapAnalysis
  */
 
 const SWEEPS = 16;      // ordering passes (each down then up), keeping the order with fewest crossings
@@ -96,8 +96,8 @@ const THIN = 0.55;      // where a passing pipe is involved
  * Lay the graph out tidily (a layered, Sugiyama-style layout) and write each action's `layer`
  * (its step, left to right), `row` (its order in the step) and `slot` (where it sits across the
  * step, in quest widths: fractional, centred on 0).
- *  1. steps: longest path from the starts; then a start moves right to just before the first
- *     quest it feeds, so it doesn't wait at the far left on a long pipe
+ *  1. steps: longest path from the starts; then every quest that feeds another moves right to
+ *     just before the first quest it feeds, so it doesn't wait far to the left on a long pipe
  *  2. a link that skips steps gets a waypoint in each step it passes, so it is ordered (and
  *     given room) like a quest
  *  3. order: alternate passes put each quest at the average place of its neighbours in the step
@@ -105,7 +105,8 @@ const THIN = 0.55;      // where a passing pipe is involved
  *  4. place: each quest pulled toward its neighbours, never closer to the next than GAP
  * Anything left in a cycle stays in step 0 (the editors refuse cycles).
  * @param {ActionInfo[]} actions @param {Map<string, ActionInfo>} byId
- * @returns {{ layers: string[][], depth: [number, number] }}
+ * Also returns each link's route: the slots of its waypoints, one per step it passes.
+ * @returns {{ layers: string[][], depth: [number, number], routes: Map<string, number[]> }}
  */
 function tidy(actions, byId) {
     const get = (/** @type {string} */ id) => /** @type {ActionInfo} */ (byId.get(id));
@@ -127,9 +128,9 @@ function tidy(actions, byId) {
             if (left === 0) queue.push(childId);
         }
     }
-    for (let i = topo.length - 1; i >= 0; i--) { // latest first, so a chain of starts slides together
+    for (let i = topo.length - 1; i >= 0; i--) { // latest first, so a chain slides together
         const a = get(topo[i]);
-        if (!a.parents.length && a.children.length) a.layer = Math.min(...a.children.map((c) => get(c).layer)) - 1;
+        if (a.children.length) a.layer = Math.min(...a.children.map((c) => get(c).layer)) - 1; // never left of where it was
     }
 
     // 2. waypoints: the graph the layout works on (real quests plus one waypoint per skipped step)
@@ -222,7 +223,35 @@ function tidy(actions, byId) {
     const lo = actions.length ? Math.min(...real) : 0, hi = actions.length ? Math.max(...real) : 0, mid = (lo + hi) / 2;
     const layers = order.map((layer) => layer.filter((id) => node(id).real));
     layers.forEach((layer) => layer.forEach((id, row) => { const a = get(id); a.row = row; a.slot = node(id).slot - mid; }));
-    return { layers, depth: actions.length ? [lo - mid, hi - mid] : [0, 0] };
+    /** @type {Map<string, number[]>} */
+    const routes = new Map();
+    for (const a of actions) {
+        for (const c of a.children) {
+            const way = [];
+            for (let l = a.layer + 1; l < get(c).layer; l++) way.push(node(`\u0000${a.id}>${c}@${l}`).slot - mid);
+            routes.set(`${a.id}>${c}`, way);
+        }
+    }
+    return { layers, depth: actions.length ? [lo - mid, hi - mid] : [0, 0], routes };
+}
+
+/**
+ * The unfinished quests a quest waits on ('up': all the way back) or holds up ('down': all the
+ * way forward), not counting itself.
+ * @param {RoadmapAnalysis} analysis @param {string} id @param {'up' | 'down'} way @returns {string[]}
+ */
+export function trace(analysis, id, way) {
+    const seen = new Set([id]), stack = [id], out = [];
+    while (stack.length) {
+        const info = analysis.byId.get(/** @type {string} */ (stack.pop()));
+        for (const next of (way === 'up' ? info?.parents : info?.children) ?? []) {
+            if (seen.has(next)) continue;
+            seen.add(next);
+            stack.push(next);
+            if (analysis.byId.get(next)?.state !== 'done') out.push(next);
+        }
+    }
+    return out;
 }
 
 /**
@@ -250,10 +279,10 @@ export function analyze(input) {
         info.standby &&= info.state === 'ready'; // only a ready quest can be standing by
     }
 
-    const { layers, depth } = tidy(actions, byId);
+    const { layers, depth, routes } = tidy(actions, byId);
     const doneCount = actions.filter((a) => a.state === 'done').length;
     return {
-        actions, byId, layers, depth,
+        actions, byId, layers, depth, routes,
         total: actions.length,
         doneCount,
         bottlenecks: actions.filter((a) => a.state === 'ready'),

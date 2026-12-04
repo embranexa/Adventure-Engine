@@ -2,7 +2,8 @@
 
 Targeting a quest starts the build: its adventure, if it hasn't reached the Crucible, becomes
 alloy. Dropping an adventure's last target before any quest is done takes that back, to
-armature (services/roadmap.py holds it in alloy meanwhile).
+armature, unless one of its quests is standing by: you've done your part there, so building has
+begun (services/roadmap.py holds it in alloy meanwhile, by the same rule).
 """
 
 import uuid
@@ -15,6 +16,19 @@ from backend.db.models import Adventure, AppState
 from backend.services import ledger
 
 BEFORE = ("queued", "classifying", "decomposing")
+
+
+def standing_by(road: dict[str, Any] | None) -> bool:
+    """Whether a quest it can do now (not done, nothing in its way) is standing by."""
+    road = road or {}
+    done = set(road.get("done") or [])
+    parents: dict[str, set[str]] = {}
+    for a, b in road.get("edges") or []:
+        parents.setdefault(b, set()).add(a)
+    return any(
+        a.get("standby") and a["id"] not in done and parents.get(a["id"], set()) <= done
+        for a in road.get("actions") or []
+    )
 
 
 def adventures_of(value: Any) -> set[str]:
@@ -47,7 +61,7 @@ async def sync(before: Any, after: Any) -> None:
                 phase = "constructing"
             else:
                 road = adventure.roadmap or {}
-                go = adventure.phase == "constructing" and bool(road.get("actions")) and not road.get("done")
+                go = adventure.phase == "constructing" and bool(road.get("actions")) and not road.get("done") and not standing_by(road)
                 phase = "decomposing"
             if go:
                 _set_phase(adventure, phase)

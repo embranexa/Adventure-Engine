@@ -11,9 +11,15 @@
  *
  *   standing by (a ready quest set by hand: only waiting is left): the liquid holds still and a
  *   ring sinks down the glass like sand in a timer
- *   target (chosen in the Crucible): a magic circle turns above the still
+ *   target (chosen in the Crucible): a spotlight falls on the still
+ *   trace (what the selected quest waits on, or holds up): those stills stay lit, the rest dim
  *
- *   scene.update(analysis, { selectedId, linkFromId, targetIds, refit })
+ *   Pipes run square (out of a still, along its step, a jog across between steps, on into the
+ *   next) or as splines (an S-curve between steps, level where it meets a still): setPipeStyle.
+ *   A link that skips steps follows the waypoints roadmap.js laid for it (analysis.routes).
+ *   Tracing lights the chain's pipes in the quest colour, pulsing.
+ *
+ *   scene.update(analysis, { selectedId, linkFromId, targetIds, traceIds, refit })
  *   scene.celebrate()      // every still flares (the roadmap is complete)
  *   scene.dispose()
  *
@@ -25,7 +31,6 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { splitTitle } from './quests.js';
 import { deferredResize, isResizing, viewOf } from './resizing.js';
-import { magicCircleCanvases } from './magicCircle.js';
 
 const LAYER_X = 74;       // spacing between steps (left to right)
 const ROW_Z = 58;         // spacing between actions in the same step
@@ -34,10 +39,13 @@ const COLUMN_R = 6.5;
 const BASE_H = 3;
 const FRUSTUM = 240;      // world units shown vertically at zoom 1
 const VIEW_DIR = new THREE.Vector3(0.5, 1.05, 1).normalize(); // three-quarter, mostly from the front: steps run left to right
-const SIGIL_Y = BASE_H + COLUMN_H + 17;   // a target's magic circle floats here, facing you
-const SIGIL_R = 13;
-const SIGIL = 0xffd27a;                   // target gold
-const LABEL_Y = BASE_H + COLUMN_H + 9;    // labels sit above this (higher over a sigil)
+const SPOT = 0xffd27a;                    // target gold
+const SPOT_H = 150;                       // the spotlight falls from this high
+const SPOT_R = 15;                        // its pool on the floor
+const LABEL_Y = BASE_H + COLUMN_H + 9;    // labels sit above this
+const JOG = 5;                            // spacing between pipes that jog across in the same gap
+const PIPE_Y = 2.2;
+const CURVE = 12;                         // a spline's runs per gap
 
 // Action colours follow the adventure's matter (roadmapColors in roadmap.js, set through
 // setColors): incomplete actions burn in `todo`, complete ones in `done`. Default: alloy
@@ -128,6 +136,7 @@ export class AlembicScene {
         this.edges = [];
         this.sparks = [];
         this.selectedId = null;
+        this.pipeStyle = 'square';
         this.linkFromId = null;
         this.hoverId = null;
         this._fitted = false;
@@ -176,8 +185,11 @@ export class AlembicScene {
         pipe.rotateX(Math.PI / 2); // along +Z, scaled to length
         const cone = new THREE.ConeGeometry(2.4, 6, 6);
         cone.rotateX(Math.PI / 2);
-        const circles = magicCircleCanvases(256); // small: drawn small, its lines stay bold
-        const tex = (/** @type {HTMLCanvasElement} */ c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+        // the spotlight: an open cone, narrow at the top, fading as it rises
+        const beam = new THREE.CylinderGeometry(2.5, SPOT_R, SPOT_H, 24, 1, true);
+        beam.translate(0, SPOT_H / 2, 0);
+        const pool = new THREE.CircleGeometry(SPOT_R * 1.5, 32);
+        pool.rotateX(-Math.PI / 2);
 
         return {
             glow,
@@ -189,8 +201,11 @@ export class AlembicScene {
             cap: new THREE.CylinderGeometry(COLUMN_R + 1.2, COLUMN_R + 1.2, 1.6, 6),
             pipe,
             cone,
-            sigilOuter: tex(circles.outer),
-            sigilInner: tex(circles.inner),
+            beam,
+            pool,
+            joint: new THREE.SphereGeometry(0.95, 8, 6),
+            pipeTraced: new THREE.MeshStandardMaterial({ color: 0x5a3010, emissive: ALLOY, emissiveIntensity: 0.9, metalness: 0.4, roughness: 0.4 }), // recoloured by setColors
+            pipeDim: new THREE.MeshStandardMaterial({ color: 0x2a2d33, metalness: 0.6, roughness: 0.5, transparent: true, opacity: 0.3 }),
             sand: new THREE.TorusGeometry(COLUMN_R + 0.6, 0.35, 6, 6),
             steel: new THREE.MeshStandardMaterial({ color: STEEL, metalness: 0.75, roughness: 0.42 }),
             pipeIdle: new THREE.MeshStandardMaterial({ color: 0x3a3e45, metalness: 0.7, roughness: 0.45 }),
@@ -199,6 +214,26 @@ export class AlembicScene {
             packet: new THREE.SpriteMaterial({ map: glow, color: 0xff7a84, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }),
             spark: new THREE.SpriteMaterial({ map: glow, color: 0xff7a84, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }),
         };
+    }
+
+    /** A spotlight beam's material (each still fades its own). */
+    _beamMaterial() {
+        return new THREE.ShaderMaterial({
+            uniforms: { color: { value: new THREE.Color(SPOT) }, opacity: { value: 0 }, time: { value: 0 } },
+            vertexShader: `
+                varying vec2 vUv; varying vec3 vNormal;
+                void main() { vUv = uv; vNormal = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+            fragmentShader: `
+                uniform vec3 color; uniform float opacity; uniform float time;
+                varying vec2 vUv; varying vec3 vNormal;
+                void main() {
+                    float rise = pow(1.0 - vUv.y, 1.6);                 // bright at the floor, gone at the top
+                    float core = pow(abs(vNormal.z), 1.4);              // brighter through the middle of the cone
+                    float drift = 0.85 + 0.15 * sin(vUv.y * 26.0 + time * 2.2); // dust drifting down the light
+                    gl_FragColor = vec4(color, opacity * rise * (0.25 + 0.75 * core) * drift * 0.55);
+                }`,
+            transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+        });
     }
 
     _glow(color, scale, opacity) {
@@ -235,12 +270,14 @@ export class AlembicScene {
 
     /**
      * @param {import('./roadmap.js').RoadmapAnalysis} analysis
-     * @param {{ selectedId?: string | null, linkFromId?: string | null, refit?: boolean }} [opts]
+     * @param {{ selectedId?: string | null, linkFromId?: string | null, targetIds?: string[], traceIds?: string[] | null, refit?: boolean }} [opts]
      */
-    update(analysis, { selectedId = null, linkFromId = null, targetIds = [], refit = false } = {}) {
+    update(analysis, { selectedId = null, linkFromId = null, targetIds = [], traceIds = null, refit = false } = {}) {
         this.selectedId = selectedId;
         this.linkFromId = linkFromId;
         const targets = new Set(targetIds);
+        // tracing: the selected quest and its chain stay lit
+        this.focus = traceIds ? new Set([...traceIds, ...(selectedId ? [selectedId] : [])]) : null;
         const ids = new Set(analysis.actions.map((a) => a.id));
         for (const [id, node] of this.nodes) {
             if (!ids.has(id)) this._removeNode(id, node);
@@ -265,6 +302,9 @@ export class AlembicScene {
             node.targeted = targets.has(info.id) && info.state !== 'done';
             node.label.dataset.target = node.targeted ? '1' : '';
             node.label.title = `${info.id} · ${info.title}${info.standby ? ' · standing by' : ''}${node.targeted ? ' · target' : ''}`;
+            node.dimmed = !!this.focus && !this.focus.has(info.id);
+            node.label.classList.toggle('dimmed', node.dimmed);
+            node.label.classList.toggle('traced', !!this.focus && this.focus.has(info.id) && info.id !== selectedId);
         }
 
         this._rebuildEdges(analysis);
@@ -324,20 +364,18 @@ export class AlembicScene {
         sand.rotation.z = Math.PI / 6; // flats line up with the hexagonal glass
         sand.visible = false;
 
-        // target: a magic circle (two counter-turning layers) floating above the cap
-        const sigilMat = (map) => new THREE.SpriteMaterial({ map, color: SIGIL, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
-        const sigil = new THREE.Group();
-        const sigilOuter = new THREE.Sprite(sigilMat(S.sigilOuter));
-        const sigilInner = new THREE.Sprite(sigilMat(S.sigilInner));
-        sigilOuter.scale.setScalar(SIGIL_R * 2);
-        sigilInner.scale.setScalar(SIGIL_R * 2 * 0.78);
-        const sigilGlow = this._glow(SIGIL, SIGIL_R * 2.6, 0);
-        sigil.add(sigilOuter, sigilInner, sigilGlow);
-        sigil.position.y = SIGIL_Y;
-        sigil.visible = false;
+        // target: a spotlight from above, and the pool of light it makes on the floor
+        const spot = new THREE.Group();
+        const beam = new THREE.Mesh(S.beam, this._beamMaterial());
+        beam.renderOrder = 2;
+        const poolMat = new THREE.MeshBasicMaterial({ map: S.glow, color: SPOT, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+        const pool = new THREE.Mesh(S.pool, poolMat);
+        pool.position.y = 0.3;
+        spot.add(beam, pool);
+        spot.visible = false;
 
         for (const m of [base, glass, liquid, cap]) m.userData.id = info.id;
-        group.add(base, ring, glass, edges, liquid, cap, glow, halo, sand, sigil);
+        group.add(base, ring, glass, edges, liquid, cap, glow, halo, sand, spot);
         this.nodeGroup.add(group);
 
         const label = el('div', 'alm-label');
@@ -352,7 +390,7 @@ export class AlembicScene {
 
         const node = {
             id: info.id, group, ring, glass, liquid, glow, halo, label, labelId, labelTitle,
-            sand, sigil, sigilOuter, sigilInner, sigilGlow, standby: false, targeted: false, sigilOn: 0, sandOn: 0,
+            sand, spot, beam, pool, standby: false, targeted: false, spotOn: 0, sandOn: 0, dimmed: false, dim: 0,
             target: new THREE.Vector3(x, 0, z), fill: 0, state: null, flare: 0, phase: Math.random() * Math.PI * 2,
         };
         this.nodes.set(info.id, node);
@@ -379,6 +417,9 @@ export class AlembicScene {
         const d = new THREE.Color(done);
         this.shared.pipeLit.color.copy(d).multiplyScalar(0.45);
         this.shared.pipeLit.emissive.copy(d);
+        const t = new THREE.Color(todo);
+        this.shared.pipeTraced.color.copy(t).multiplyScalar(0.45);
+        this.shared.pipeTraced.emissive.copy(t);
         this.shared.packet.color.copy(d).lerp(new THREE.Color(0xffffff), 0.3);
         this.shared.spark.color.copy(this.shared.packet.color);
         for (const node of this.nodes.values()) {
@@ -404,23 +445,116 @@ export class AlembicScene {
         if (state === 'done' && !wasDone && !quiet && node.fill > 0) node.flare = 1; // just completed: flare
     }
 
+    /**
+     * One record per link: its waypoints (x, z of each step it passes), the sideways offset of
+     * its jog in each gap it crosses, and the meshes of a square pipe (segments, joints, cone).
+     */
     _rebuildEdges(analysis) {
-        for (const e of this.edges) {
-            this.edgeGroup.remove(e.pipe, e.cone, e.packet);
-        }
+        for (const e of this.edges) this.edgeGroup.remove(...e.segs, ...e.joints, e.cone, e.packet);
         this.edges = [];
+        const L = analysis.layers.length;
+        const xOf = (layer) => (layer - (L - 1) / 2) * LAYER_X;
+        // jogs crossing the same gap spread out so their upright runs don't lie on one another;
+        // a still's outgoing pipes share one jog, so they branch like a manifold
+        /** @type {Map<number, Set<string>>} */
+        const gaps = new Map();
+        const plans = [];
         for (const info of analysis.actions) {
             for (const childId of info.children) {
-                const lit = info.state === 'done';
-                const pipe = new THREE.Mesh(this.shared.pipe, lit ? this.shared.pipeLit : this.shared.pipeIdle);
-                const cone = new THREE.Mesh(this.shared.cone, lit ? this.shared.pipeLit : this.shared.pipeIdle);
-                const packet = new THREE.Sprite(this.shared.packet);
-                packet.scale.setScalar(7);
-                packet.visible = lit;
-                this.edgeGroup.add(pipe, cone, packet);
-                this.edges.push({ from: info.id, to: childId, pipe, cone, packet, lit, offset: Math.random() });
+                const child = analysis.byId.get(childId);
+                const slots = analysis.routes?.get(`${info.id}>${childId}`) ?? [];
+                const way = slots.map((slot, i) => new THREE.Vector3(xOf(info.layer + i + 1), PIPE_Y, slot * ROW_Z));
+                const zs = [info.slot, ...slots, child?.slot ?? info.slot];
+                const keys = zs.slice(0, -1).map((z, i) => {
+                    const gap = info.layer + i;
+                    if (Math.abs(z - zs[i + 1]) < 1e-3) return null; // runs straight through this gap
+                    const key = i === 0 ? `s:${info.id}` : `w:${info.id}>${childId}@${i}`;
+                    if (!gaps.has(gap)) gaps.set(gap, new Set());
+                    gaps.get(gap).add(key);
+                    return key;
+                });
+                plans.push({ info, childId, way, keys });
             }
         }
+        const jogOf = (gap, key) => {
+            if (!key) return 0;
+            const list = [...gaps.get(gap)];
+            const max = (LAYER_X / 2 - 20) / JOG;
+            return THREE.MathUtils.clamp(list.indexOf(key) - (list.length - 1) / 2, -max, max) * JOG;
+        };
+        for (const { info, childId, way, keys } of plans) {
+            const lit = info.state === 'done';
+            const traced = !!this.focus && this.focus.has(info.id) && this.focus.has(childId);
+            const faded = !!this.focus && !traced;
+            const mat = faded ? this.shared.pipeDim : traced ? this.shared.pipeTraced : lit ? this.shared.pipeLit : this.shared.pipeIdle;
+            const n = CURVE * (way.length + 1); // runs per gap: three when square, CURVE as a spline
+            const segs = Array.from({ length: n }, () => new THREE.Mesh(this.shared.pipe, mat));
+            const joints = Array.from({ length: n - 1 }, () => new THREE.Mesh(this.shared.joint, mat));
+            const cone = new THREE.Mesh(this.shared.cone, mat);
+            const packet = new THREE.Sprite(this.shared.packet);
+            packet.scale.setScalar(7);
+            packet.visible = false;
+            this.edgeGroup.add(...segs, ...joints, cone, packet);
+            this.edges.push({
+                from: info.id, to: childId, way, jogs: keys.map((k, i) => jogOf(info.layer + i, k)),
+                segs, joints, cone, packet, lit: lit && !faded, offset: Math.random(),
+            });
+        }
+    }
+
+    /** 'square' or 'spline': how pipes run between steps. */
+    setPipeStyle(style) {
+        this.pipeStyle = style === 'spline' ? 'spline' : 'square';
+    }
+
+    /** The path of a link, from its source still to its target, as points on the floor. */
+    _route(e, a, b) {
+        const stops = [a, ...e.way, b];
+        const pts = [a.clone()];
+        const spline = this.pipeStyle === 'spline';
+        for (let i = 0; i + 1 < stops.length; i++) {
+            const p = stops[i], q = stops[i + 1];
+            if (spline && Math.abs(p.z - q.z) > 0.5) {
+                // a cubic Bézier, level at both ends: it leaves and meets each still head-on
+                const h = (q.x - p.x) / 2;
+                for (let j = 1; j < CURVE; j++) {
+                    const t = j / CURVE, u = 1 - t;
+                    const x = u * u * u * p.x + 3 * u * u * t * (p.x + h) + 3 * u * t * t * (q.x - h) + t * t * t * q.x;
+                    const z = (u * u * u + 3 * u * u * t) * p.z + (3 * u * t * t + t * t * t) * q.z;
+                    pts.push(new THREE.Vector3(x, PIPE_Y, z));
+                }
+            } else if (Math.abs(p.z - q.z) > 0.5) {
+                const x = (p.x + q.x) / 2 + (e.jogs[i] ?? 0);
+                pts.push(new THREE.Vector3(x, PIPE_Y, p.z), new THREE.Vector3(x, PIPE_Y, q.z));
+            }
+            pts.push(q.clone());
+        }
+        // drop repeats and the middle of straight runs
+        const out = [];
+        for (const p of pts) {
+            if (out.length && out[out.length - 1].distanceTo(p) < 0.01) continue;
+            if (out.length >= 2) {
+                const u = out[out.length - 1].clone().sub(out[out.length - 2]), v = p.clone().sub(out[out.length - 1]);
+                if (u.cross(v).lengthSq() < 1e-6 && u.dot(v) > 0) out.pop();
+            }
+            out.push(p);
+        }
+        return out;
+    }
+
+    /** Trim a path by `from` at its start and `to` at its end (null when nothing is left). */
+    _trim(pts, from, to) {
+        const lens = pts.slice(1).map((p, i) => p.distanceTo(pts[i]));
+        const total = lens.reduce((t, l) => t + l, 0);
+        if (total - from - to < 4) return null;
+        const at = (d) => { // the point d along the path, and which run it's on
+            for (let i = 0; i < lens.length; i++) {
+                if (d <= lens[i] || i === lens.length - 1) return { p: pts[i].clone().lerp(pts[i + 1], Math.min(1, d / lens[i])), i };
+                d -= lens[i];
+            }
+        };
+        const s = at(from), t = at(total - to);
+        return [s.p, ...pts.slice(s.i + 1, t.i + 1), t.p];
     }
 
     /** Frame the whole roadmap. */
@@ -535,8 +669,9 @@ export class AlembicScene {
             const pulse = pulsing ? 0.5 + 0.5 * Math.sin(this.time * 3 + node.phase) : 1;
             const held = node.state === 'standby';
             // capped: past ~1.1 the red channel clips and the hue drifts toward yellow-white
-            node.liquid.material.emissiveIntensity = Math.min(1.1, look.emissive * (pulsing ? 0.6 + 0.4 * pulse : 1) + node.flare * 0.3);
-            node.glow.material.opacity = look.glow * (pulsing ? 0.45 + 0.55 * pulse : 1) + node.flare * 0.8;
+            const fade = 1 - 0.75 * node.dim;
+            node.liquid.material.emissiveIntensity = Math.min(1.1, look.emissive * (pulsing ? 0.6 + 0.4 * pulse : 1) + node.flare * 0.3) * fade;
+            node.glow.material.opacity = (look.glow * (pulsing ? 0.45 + 0.55 * pulse : 1) + node.flare * 0.8) * fade;
 
             // the sand ring: sinks from the cap to the liquid, over and over
             node.sandOn += ((held ? 1 : 0) - node.sandOn) * k;
@@ -549,18 +684,18 @@ export class AlembicScene {
                 node.sand.material.opacity = node.sandOn * 0.45 * Math.sin(Math.PI * t); // faint: a reminder, not a call
             }
 
-            // the target's magic circle: fades in, turns, breathes
-            node.sigilOn += ((node.targeted ? 1 : 0) - node.sigilOn) * k * 0.6;
-            node.sigil.visible = node.sigilOn > 0.01;
-            if (node.sigil.visible) {
+            // tracing: what isn't in the chain sinks back
+            node.dim += ((node.dimmed ? 1 : 0) - node.dim) * k;
+            const lift = 1 - 0.75 * node.dim;
+
+            // the target's spotlight: fades in, breathes
+            node.spotOn += ((node.targeted ? 1 : 0) - node.spotOn) * k * 0.6;
+            node.spot.visible = node.spotOn > 0.01;
+            if (node.spot.visible) {
                 const breathe = 0.5 + 0.5 * Math.sin(this.time * 1.6 + node.phase);
-                node.sigil.position.y = SIGIL_Y + Math.sin(this.time * 1.1 + node.phase) * 0.8;
-                node.sigil.scale.setScalar(0.6 + 0.4 * node.sigilOn);
-                node.sigilOuter.material.rotation = this.time * 0.35;
-                node.sigilInner.material.rotation = -this.time * 0.6;
-                node.sigilOuter.material.opacity = node.sigilOn * (0.8 + 0.2 * breathe);
-                node.sigilInner.material.opacity = node.sigilOn;
-                node.sigilGlow.material.opacity = node.sigilOn * (0.3 + 0.15 * breathe);
+                node.beam.material.uniforms.opacity.value = node.spotOn * (0.85 + 0.15 * breathe) * lift;
+                node.beam.material.uniforms.time.value = this.time + node.phase;
+                node.pool.material.opacity = node.spotOn * (0.5 + 0.12 * breathe) * lift;
             }
             node.glow.scale.setScalar(34 + node.flare * 30);
             node.glow.position.y = BASE_H + Math.max(4, node.fill * COLUMN_H) + 2;
@@ -568,36 +703,49 @@ export class AlembicScene {
             const selected = node.id === this.selectedId;
             const linking = node.id === this.linkFromId;
             const hover = node.id === this.hoverId;
-            node.ring.material.opacity = Math.min(1, look.ringOpacity + (hover ? 0.3 : 0));
+            node.ring.material.opacity = Math.min(1, look.ringOpacity + (hover ? 0.3 : 0)) * lift;
             if (selected || linking) node.ring.material.color.setHex(0xffffff);
             else node.ring.material.color.setHex(look.ring);
-            node.halo.material.opacity = linking ? 0.35 + 0.25 * Math.sin(this.time * 6) : selected ? 0.32 : hover ? 0.12 : 0;
+            const traced = this.focus && !node.dimmed && !selected;
+            node.halo.material.opacity = linking ? 0.35 + 0.25 * Math.sin(this.time * 6) : selected ? 0.32 : hover ? 0.12 : traced ? 0.16 : 0;
         }
 
-        // pipes follow their stills; lit ones carry a packet of armature
+        // pipes follow their stills (through their waypoints); lit ones carry a packet of armature
+        this.shared.pipeTraced.emissiveIntensity = 0.7 + 0.35 * Math.sin(this.time * 3.5);
         const a = new THREE.Vector3(), b = new THREE.Vector3(), dir = new THREE.Vector3();
         for (const e of this.edges) {
             const src = this.nodes.get(e.from), tgt = this.nodes.get(e.to);
             if (!src || !tgt) continue;
-            a.copy(src.group.position).setY(2.2);
-            b.copy(tgt.group.position).setY(2.2);
-            dir.subVectors(b, a);
-            const len = dir.length();
-            if (len < 28) { e.pipe.visible = e.cone.visible = e.packet.visible = false; continue; }
-            dir.divideScalar(len);
-            const start = a.clone().addScaledVector(dir, 13);
-            const end = b.clone().addScaledVector(dir, -16);
-            const seg = start.distanceTo(end);
-            e.pipe.visible = e.cone.visible = true;
-            e.pipe.position.addVectors(start, end).multiplyScalar(0.5);
-            e.pipe.scale.set(1, 1, seg);
-            e.pipe.lookAt(end);
+            a.copy(src.group.position).setY(PIPE_Y);
+            b.copy(tgt.group.position).setY(PIPE_Y);
+            const path = this._trim(this._route(e, a, b), 13, 16);
+            for (const m of e.segs) m.visible = false;
+            for (const m of e.joints) m.visible = false;
+            if (!path) { e.cone.visible = e.packet.visible = false; continue; }
+            const runs = Math.min(path.length - 1, e.segs.length);
+            let total = 0;
+            for (let i = 0; i < runs; i++) {
+                const p = path[i], q = path[i + 1], seg = e.segs[i], len = p.distanceTo(q);
+                total += len;
+                seg.visible = len > 0.01;
+                seg.position.addVectors(p, q).multiplyScalar(0.5);
+                seg.scale.set(1, 1, len);
+                seg.lookAt(q);
+                if (i > 0 && e.joints[i - 1] && this.pipeStyle === 'square') { e.joints[i - 1].visible = true; e.joints[i - 1].position.copy(p); }
+            }
+            const end = path[runs], before = path[runs - 1];
+            dir.subVectors(end, before).normalize();
+            e.cone.visible = true;
             e.cone.position.copy(end).addScaledVector(dir, 3);
-            e.cone.lookAt(b);
+            e.cone.lookAt(end.clone().addScaledVector(dir, 10));
+            e.packet.visible = e.lit;
             if (e.lit) {
-                const t = (this.time * 0.45 + e.offset) % 1;
-                e.packet.visible = true;
-                e.packet.position.lerpVectors(start, end, t).setY(3);
+                let d = ((this.time * 0.45 + e.offset) % 1) * total;
+                for (let i = 0; i < runs; i++) {
+                    const len = path[i].distanceTo(path[i + 1]);
+                    if (d <= len || i === runs - 1) { e.packet.position.lerpVectors(path[i], path[i + 1], Math.min(1, d / len)).setY(3); break; }
+                    d -= len;
+                }
             }
         }
 
@@ -634,7 +782,7 @@ export class AlembicScene {
         const shown = [];
         for (const node of this.nodes.values()) {
             this._v.copy(node.group.position);
-            this._v.y = LABEL_Y + node.sigilOn * (SIGIL_Y - LABEL_Y + SIGIL_R * 0.9); // clear of a target's circle
+            this._v.y = LABEL_Y;
             this._v.project(this.camera);
             const off = this._v.z > 1 || Math.abs(this._v.x) > 1.2 || Math.abs(this._v.y) > 1.2;
             node.label.style.display = off ? 'none' : '';
