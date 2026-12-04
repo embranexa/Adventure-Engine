@@ -92,14 +92,15 @@ export function QuestsPanel() {
     );
     const crucible = PHASE_STAGES.constructing;
 
-    // the targets (pins), in order. Done ones (and deleted ones) leave; locked ones
+    // the targets (pins), in order. Done ones, standing-by ones (and deleted ones) leave; locked ones
     // wait out of sight until they're ready again. One in an adventure not yet alloy makes it alloy
     // (backend/services/targets.py).
     useEffect(() => {
         if (!adventures.length) return;
         const kept = pins.filter((p) => {
             const road = adventures.find((a) => a.id === p.adventure)?.roadmap;
-            return road?.actions.some((x) => x.id === p.action) && !road.done.includes(p.action);
+            const action = road?.actions.find((x) => x.id === p.action);
+            return action && !action.standby && !road.done.includes(p.action);
         });
         if (kept.length !== pins.length) setPins(kept);
     }, [adventures, pins]);
@@ -110,6 +111,8 @@ export function QuestsPanel() {
     });
     const questCount = groups.reduce((n, g) => n + g.analysis.bottlenecks.length, 0);
     const pinned = (/** @type {string} */ a, /** @type {string} */ q) => pins.some((p) => p.adventure === a && p.action === q);
+    /** In an adventure's card: targets, then ready, then standing by (then earliest step, then A–Z). */
+    const rank = (/** @type {string} */ a, /** @type {import('../../lib/roadmap.js').ActionInfo} */ q) => (pinned(a, q.id) ? 0 : q.standby ? 2 : 1);
     /** Swap with the one shown above or below. @param {number} i @param {1 | -1} way */
     const move = (i, way) => {
         const next = [...pins], x = next.indexOf(targeted[i].pin), y = next.indexOf(targeted[i + way].pin);
@@ -209,8 +212,10 @@ export function QuestsPanel() {
                                 <div className="ql-none">No roadmap yet — draft one in the Anvil</div>
                             `}
                             ${analysis.complete && target && html`<${PromoteButton} adventureId=${adventure.id} target=${target} compact=${true} />`}
-                            ${analysis.bottlenecks.filter((q) => !pinned(adventure.id, q.id)).sort((x, y) => Number(x.standby) - Number(y.standby)).map((quest) => {
+                            ${[...analysis.bottlenecks].sort((x, y) => rank(adventure.id, x) - rank(adventure.id, y) || x.layer - y.layer
+                                || x.title.localeCompare(y.title, undefined, { sensitivity: 'base' })).map((quest) => {
                                 const key = `${adventure.id}:${quest.id}`;
+                                const on = pinned(adventure.id, quest.id);
                                 return html`
                                     <div key=${quest.id} className=${`ql-quest ${completing.has(key) ? 'completing' : ''} ${quest.standby ? 'standby' : ''}`}>
                                         <button className="ql-check" onClick=${(/** @type {MouseEvent} */ e) => { e.stopPropagation(); complete(adventure, quest.id); }}
@@ -223,7 +228,8 @@ export function QuestsPanel() {
                                         </span>
                                         ${quest.standby && html`<span className="ql-standby" title="Standing by: you’ve done your part, only waiting is left (set in the Anvil)">⧖ waiting</span>`}
                                         ${pay > 0 && html`<span className="ql-pay" title="Ambrosia for the next quest">+${pay}</span>`}
-                                        <button className="tgt-btn" aria-label=${`Target ${quest.title}`} title="Target: to the top"
+                                        <button className=${`tgt-btn ${on ? 'on' : ''}`} aria-label=${on ? `Stop targeting ${quest.title}` : `Target ${quest.title}`}
+                                            aria-pressed=${on} title=${on ? 'No longer a target' : 'Target: to the top'}
                                             onClick=${(/** @type {MouseEvent} */ e) => { e.stopPropagation(); togglePin(adventure.id, quest.id); }}>◎</button>
                                         <span className="ql-quest-id">${quest.id}</span>
                                     </div>

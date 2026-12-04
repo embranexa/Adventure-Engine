@@ -16,7 +16,7 @@ unfinished prerequisite.
 
 The roadmap also moves its adventure (the user's rule, resources/UPGRADES_PLAN.md U3), for
 adventures in the Anvil or later (never queued, classifying or killed): no action done
--> armature (decomposing), or alloy if one is a target; some done -> alloy (constructing); all done -> stays where it
+-> armature (decomposing), or alloy if one is a target or standing by; some done -> alloy (constructing); all done -> stays where it
 is (promotion to animus is the Promote button), except a armature becomes alloy. So
 un-completing an action on an animus, artifact or relic sends it back to alloy. Moving an
 adventure by hand to animus or later marks every action done (triage.set_phase).
@@ -30,7 +30,7 @@ from backend.db.base import SessionLocal
 from backend.db.queries import list_adventures
 from backend.services import ledger
 from backend.services.hub import hub
-from backend.services.targets import is_targeted
+from backend.services.targets import is_targeted, standing_by
 from backend.services.triage import NotFound, _get_adventure, _leave_treasury, _set_phase
 
 MAX_ACTIONS = 200
@@ -145,12 +145,13 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any]:
 
 def phase_for(phase: str, roadmap: dict[str, Any] | None, targeted: bool = False) -> str:
     """The phase an adventure belongs in given its roadmap (see the module docstring).
-    `targeted`: one of its quests is a target, so building has begun (services/targets.py)."""
+    `targeted`: one of its quests is a target, so building has begun (services/targets.py); so
+    has it when one is standing by (you've done your part, only waiting is left)."""
     if phase not in ROADMAP_PHASES or not roadmap or not roadmap.get("actions"):
         return phase
     total, done = len(roadmap["actions"]), len(roadmap.get("done") or [])
     if done == 0:
-        return "constructing" if targeted else "decomposing"
+        return "constructing" if targeted or standing_by(roadmap) else "decomposing"
     if done < total:
         return "constructing"
     return "constructing" if phase == "decomposing" else phase
