@@ -83,44 +83,77 @@ function cascade(roadmap) {
  * @typedef {'done' | 'ready' | 'locked'} ActionState
  * @typedef {{ id: string, title: string, notes: string, skills: string[], parents: string[], children: string[],
  *             state: ActionState, standby: boolean, layer: number, row: number, slot: number }} ActionInfo
- * @typedef {{ actions: ActionInfo[], byId: Map<string, ActionInfo>, layers: string[][], depth: [number, number],
- *             routes: Map<string, number[]>, total: number, doneCount: number, bottlenecks: ActionInfo[], complete: boolean }} RoadmapAnalysis
+ * @typedef {{ actions: ActionInfo[], byId: Map<string, ActionInfo>, visible: ActionInfo[], links: [string, string][],
+ *             layers: string[][], depth: [number, number], routes: Map<string, number[]>, slots: Map<string, number>,
+ *             total: number, doneCount: number, bottlenecks: ActionInfo[], complete: boolean }} RoadmapAnalysis
+ * @typedef {{ previous?: Map<string, number> | null }} AnalyzeOptions
  */
 
 const SWEEPS = 16;      // ordering passes (each down then up), keeping the order with fewest crossings
 const NUDGES = 12;      // alignment passes
 const GAP = 1;          // between two quests in a step (in slots)
 const THIN = 0.55;      // where a passing pipe is involved
+const CHAIN_GAP = 1;    // between two separate chains
 
 /**
- * Lay the graph out tidily (a layered, Sugiyama-style layout) and write each action's `layer`
- * (its step, left to right), `row` (its order in the step) and `slot` (where it sits across the
- * step, in quest widths: fractional, centred on 0).
+ * Positions for items in a fixed order that want to sit at `want`, each at least `gaps[i]` after
+ * the one before (gaps[0] unused): pushed apart as evenly up and down as the order allows.
+ * @param {number[]} want @param {number[]} gaps @returns {number[]}
+ */
+function spread(want, gaps) {
+    const n = want.length;
+    const fwd = [...want], back = [...want];
+    for (let i = 1; i < n; i++) fwd[i] = Math.max(want[i], fwd[i - 1] + gaps[i]);
+    for (let i = n - 2; i >= 0; i--) back[i] = Math.min(want[i], back[i + 1] - gaps[i + 1]);
+    const mix = want.map((_, i) => (fwd[i] + back[i]) / 2);
+    for (let i = 1; i < n; i++) mix[i] = Math.max(mix[i], mix[i - 1] + gaps[i]);
+    return mix;
+}
+
+/**
+ * Lay the graph out (a layered, Sugiyama-style layout) and write each shown action's `layer` (its
+ * step, left to right, from 0), `row` (its order in the step) and `slot` (where it sits across the
+ * step, in quest widths). Built to move as little as possible between edits:
  *  1. steps: longest path from the starts; then every quest that feeds another moves right to
  *     just before the first quest it feeds, so it doesn't wait far to the left on a long pipe
- *  2. a link that skips steps gets a waypoint in each step it passes, so it is ordered (and
- *     given room) like a quest
- *  3. order: alternate passes put each quest at the average place of its neighbours in the step
- *     before (going right) or after (going left); keep the order with the fewest crossings
- *  4. place: each quest pulled toward its neighbours, never closer to the next than GAP
+ *  2. each separate chain (connected component) is laid out on its own, so an edit in one
+ *     never moves another
+ *  3. a link that skips steps gets a waypoint in each step it passes, ordered like a quest
+ *  4. order: seeded from where each quest was last time (`previous`; a new quest: its
+ *     neighbours' places); passes that put each quest at its neighbours' average place are kept
+ *     only if they remove crossings
+ *  5. place: a quest that was laid out before wants its old slot, a new one its neighbours';
+ *     then they're pushed apart to keep the gaps. Without history (the first time, or Tidy):
+ *     each quest pulled toward its neighbours, centred
+ *  6. chains: ones with history keep their places (pushed apart only if they now overlap); new
+ *     ones go below. Nothing is re-centred.
  * Anything left in a cycle stays in step 0 (the editors refuse cycles).
- * @param {ActionInfo[]} actions @param {Map<string, ActionInfo>} byId
- * Also returns each link's route: the slots of its waypoints, one per step it passes.
- * @returns {{ layers: string[][], depth: [number, number], routes: Map<string, number[]> }}
+ * @param {ActionInfo[]} shown @param {[string, string][]} links between shown actions
+ * @param {Map<string, number> | null} previous id -> slot, from the last layout
+ * @returns {{ layers: string[][], depth: [number, number], routes: Map<string, number[]>, slots: Map<string, number> }}
  */
-function tidy(actions, byId) {
+function tidy(shown, links, previous) {
+    const byId = new Map(shown.map((a) => [a.id, a]));
     const get = (/** @type {string} */ id) => /** @type {ActionInfo} */ (byId.get(id));
+    /** @type {Map<string, string[]>} */
+    const down = new Map(shown.map((a) => [a.id, []]));
+    /** @type {Map<string, string[]>} */
+    const up = new Map(shown.map((a) => [a.id, []]));
+    for (const [a, b] of links) { down.get(a)?.push(b); up.get(b)?.push(a); }
+    const kids = (/** @type {string} */ id) => /** @type {string[]} */ (down.get(id));
+    const prev = previous ?? new Map();
+
     // 1. steps
     /** @type {Map<string, number>} */
-    const inDegree = new Map(actions.map((a) => [a.id, a.parents.length]));
-    const queue = actions.filter((a) => a.parents.length === 0).map((a) => a.id);
+    const inDegree = new Map(shown.map((a) => [a.id, /** @type {string[]} */ (up.get(a.id)).length]));
+    const queue = shown.filter((a) => !inDegree.get(a.id)).map((a) => a.id);
     /** @type {string[]} */
     const topo = [];
-    for (const a of actions) a.layer = 0;
+    for (const a of shown) a.layer = 0;
     while (queue.length) {
         const node = get(/** @type {string} */ (queue.shift()));
         topo.push(node.id);
-        for (const childId of node.children) {
+        for (const childId of kids(node.id)) {
             const child = get(childId);
             child.layer = Math.max(child.layer, node.layer + 1);
             const left = /** @type {number} */ (inDegree.get(childId)) - 1;
@@ -130,109 +163,196 @@ function tidy(actions, byId) {
     }
     for (let i = topo.length - 1; i >= 0; i--) { // latest first, so a chain slides together
         const a = get(topo[i]);
-        if (a.children.length) a.layer = Math.min(...a.children.map((c) => get(c).layer)) - 1; // never left of where it was
+        if (kids(a.id).length) a.layer = Math.min(...kids(a.id).map((c) => get(c).layer)) - 1; // never left of where it was
     }
 
-    // 2. waypoints: the graph the layout works on (real quests plus one waypoint per skipped step)
-    /** @type {Map<string, { id: string, layer: number, real: boolean, up: string[], down: string[], pos: number, slot: number }>} */
-    const g = new Map(actions.map((a) => [a.id, { id: a.id, layer: a.layer, real: true, up: /** @type {string[]} */ ([]), down: /** @type {string[]} */ ([]), pos: 0, slot: 0 }]));
-    const node = (/** @type {string} */ id) => /** @type {NonNullable<ReturnType<typeof g.get>>} */ (g.get(id));
-    for (const a of actions) {
-        for (const c of a.children) {
-            let from = a.id;
-            for (let l = a.layer + 1; l < get(c).layer; l++) {
-                const id = `\u0000${a.id}>${c}@${l}`;
-                g.set(id, { id, layer: l, real: false, up: [], down: [], pos: 0, slot: 0 });
-                node(from).down.push(id);
-                node(id).up.push(from);
-                from = id;
-            }
-            node(from).down.push(c);
-            node(c).up.push(from);
-        }
-    }
-    /** @type {string[][]} */
-    let order = [];
-    for (const n of g.values()) (order[n.layer] ??= []).push(n.id);
-    order = Array.from({ length: order.length }, (_, i) => order[i] ?? []);
-    const index = (/** @type {string[][]} */ o) => o.forEach((layer) => layer.forEach((id, i) => { node(id).pos = i; }));
-
-    // 3. order
-    /** Crossings between each step and the next. @param {string[][]} o */
-    const crossings = (o) => {
-        index(o);
-        let n = 0;
-        for (let l = 0; l + 1 < o.length; l++) {
-            /** @type {[number, number][]} */
-            const edges = o[l].flatMap((id) => node(id).down.map((d) => /** @type {[number, number]} */ ([node(id).pos, node(d).pos])));
-            for (let i = 0; i < edges.length; i++) for (let j = i + 1; j < edges.length; j++) {
-                if ((edges[i][0] - edges[j][0]) * (edges[i][1] - edges[j][1]) < 0) n++;
-            }
-        }
-        return n;
+    // 2. chains: union-find over the links, each chain in order of its first action
+    /** @type {Map<string, string>} */
+    const root = new Map(shown.map((a) => [a.id, a.id]));
+    const find = (/** @type {string} */ id) => {
+        let r = id;
+        while (root.get(r) !== r) r = /** @type {string} */ (root.get(r));
+        root.set(id, r);
+        return r;
     };
-    /** Sort one step by its neighbours' average place; a quest with none keeps its place. */
-    const sortBy = (/** @type {string[]} */ layer, /** @type {'up' | 'down'} */ side) => {
-        const score = new Map(layer.map((id) => {
-            const ns = node(id)[side];
-            return [id, ns.length ? ns.reduce((t, n) => t + node(n).pos, 0) / ns.length : node(id).pos];
-        }));
-        layer.sort((a, b) => /** @type {number} */ (score.get(a)) - /** @type {number} */ (score.get(b)) || node(a).pos - node(b).pos);
-        layer.forEach((id, i) => { node(id).pos = i; });
-    };
-    let best = order.map((l) => [...l]), fewest = crossings(order);
-    for (let sweep = 0; sweep < SWEEPS && fewest > 0; sweep++) {
-        index(order);
-        for (let l = 1; l < order.length; l++) sortBy(order[l], 'up');
-        for (let l = order.length - 2; l >= 0; l--) sortBy(order[l], 'down');
-        const n = crossings(order);
-        if (n < fewest) { fewest = n; best = order.map((x) => [...x]); }
+    for (const [a, b] of links) root.set(find(a), find(b));
+    /** @type {Map<string, ActionInfo[]>} */
+    const chains = new Map();
+    for (const a of shown) {
+        const r = find(a.id);
+        if (!chains.has(r)) chains.set(r, []);
+        /** @type {ActionInfo[]} */ (chains.get(r)).push(a);
     }
-    order = best;
-    index(order);
 
-    // 4. place
+    /** @typedef {{ id: string, layer: number, real: boolean, up: string[], down: string[], pos: number, slot: number, seed: number | undefined, from?: string, to?: string }} LayoutNode */
+    /** @type {Map<string, LayoutNode>} */
+    const g = new Map();
+    const node = (/** @type {string} */ id) => /** @type {LayoutNode} */ (g.get(id));
     const gap = (/** @type {string} */ a, /** @type {string} */ b) => (node(a).real && node(b).real ? GAP : THIN);
-    for (const layer of order) {
-        let at = 0;
-        layer.forEach((id, i) => { if (i) at += gap(layer[i - 1], id); node(id).slot = at; });
-        const mid = at / 2;
-        for (const id of layer) node(id).slot -= mid;
-    }
-    /** Pull a step toward its neighbours' slots, keeping its order and gaps. */
-    const settle = (/** @type {string[]} */ layer, /** @type {('up' | 'down')[]} */ sides) => {
-        const want = layer.map((id) => {
+    const wayId = (/** @type {string} */ a, /** @type {string} */ c, /** @type {number} */ l) => `\u0000${a}>${c}@${l}`;
+
+    /** @type {{ ids: string[], lo: number, hi: number, anchored: boolean, shift: number }[]} */
+    const placed = [];
+    for (const members of chains.values()) {
+        // 3. waypoints: the graph this chain is laid out on (real quests plus one per skipped step)
+        /** @type {string[]} */
+        const ids = [];
+        for (const a of members) {
+            g.set(a.id, { id: a.id, layer: a.layer, real: true, up: [], down: [], pos: 0, slot: 0, seed: prev.get(a.id) });
+            ids.push(a.id);
+        }
+        for (const a of members) {
+            for (const c of kids(a.id)) {
+                let from = a.id;
+                for (let l = a.layer + 1; l < get(c).layer; l++) {
+                    const id = wayId(a.id, c, l);
+                    g.set(id, { id, layer: l, real: false, up: [], down: [], pos: 0, slot: 0, seed: undefined, from: a.id, to: c });
+                    ids.push(id);
+                    node(from).down.push(id);
+                    node(id).up.push(from);
+                    from = id;
+                }
+                node(from).down.push(c);
+                node(c).up.push(from);
+            }
+        }
+        const anchored = members.some((a) => prev.has(a.id));
+        // a new quest starts at its laid-out neighbours' places; a waypoint between its link's ends
+        const realSeed = (/** @type {string} */ id) => {
+            const ns = [...(up.get(id) ?? []), ...(down.get(id) ?? [])].map((n) => prev.get(n)).filter((v) => v !== undefined);
+            return ns.length ? ns.reduce((t, v) => t + /** @type {number} */ (v), 0) / ns.length : undefined;
+        };
+        for (const a of members) if (node(a.id).seed === undefined) node(a.id).seed = realSeed(a.id);
+        for (const id of ids) {
+            const n = node(id);
+            if (n.real) continue;
+            const s = node(/** @type {string} */ (n.from)), t = node(/** @type {string} */ (n.to));
+            if (s.seed !== undefined && t.seed !== undefined) n.seed = s.seed + ((t.seed - s.seed) * (n.layer - s.layer)) / (t.layer - s.layer);
+            else n.seed = s.seed ?? t.seed;
+        }
+
+        /** @type {string[][]} */
+        let order = [];
+        for (const id of ids) (order[node(id).layer] ??= []).push(id);
+        order = Array.from({ length: order.length }, (_, i) => order[i] ?? []);
+        const insertion = new Map(ids.map((id, i) => [id, i]));
+        for (const layer of order) {
+            layer.sort((a, b) => (node(a).seed ?? Infinity) - (node(b).seed ?? Infinity)
+                || /** @type {number} */ (insertion.get(a)) - /** @type {number} */ (insertion.get(b)));
+        }
+        const index = (/** @type {string[][]} */ o) => o.forEach((layer) => layer.forEach((id, i) => { node(id).pos = i; }));
+
+        // 4. order
+        /** Crossings between each step and the next. @param {string[][]} o */
+        const crossings = (o) => {
+            index(o);
+            let n = 0;
+            for (let l = 0; l + 1 < o.length; l++) {
+                /** @type {[number, number][]} */
+                const edges = o[l].flatMap((id) => node(id).down.map((d) => /** @type {[number, number]} */ ([node(id).pos, node(d).pos])));
+                for (let i = 0; i < edges.length; i++) for (let j = i + 1; j < edges.length; j++) {
+                    if ((edges[i][0] - edges[j][0]) * (edges[i][1] - edges[j][1]) < 0) n++;
+                }
+            }
+            return n;
+        };
+        /** Sort one step by its neighbours' average place; a quest with none keeps its place. */
+        const sortBy = (/** @type {string[]} */ layer, /** @type {'up' | 'down'} */ side) => {
+            const score = new Map(layer.map((id) => {
+                const ns = node(id)[side];
+                return [id, ns.length ? ns.reduce((t, n) => t + node(n).pos, 0) / ns.length : node(id).pos];
+            }));
+            layer.sort((a, b) => /** @type {number} */ (score.get(a)) - /** @type {number} */ (score.get(b)) || node(a).pos - node(b).pos);
+            layer.forEach((id, i) => { node(id).pos = i; });
+        };
+        let best = order.map((l) => [...l]), fewest = crossings(order);
+        for (let sweep = 0; sweep < SWEEPS && fewest > 0; sweep++) {
+            index(order);
+            for (let l = 1; l < order.length; l++) sortBy(order[l], 'up');
+            for (let l = order.length - 2; l >= 0; l--) sortBy(order[l], 'down');
+            const n = crossings(order);
+            if (n < fewest) { fewest = n; best = order.map((x) => [...x]); }
+        }
+        order = best;
+        index(order);
+
+        // 5. place
+        const gapsOf = (/** @type {string[]} */ layer) => layer.map((id, i) => (i ? gap(layer[i - 1], id) : 0));
+        const neighbourMean = (/** @type {string} */ id, /** @type {('up' | 'down')[]} */ sides) => {
             const ns = sides.flatMap((side) => node(id)[side]);
             return ns.length ? ns.reduce((t, n) => t + node(n).slot, 0) / ns.length : node(id).slot;
-        });
-        const fwd = [...want], back = [...want];
-        for (let i = 1; i < layer.length; i++) fwd[i] = Math.max(want[i], fwd[i - 1] + gap(layer[i - 1], layer[i]));
-        for (let i = layer.length - 2; i >= 0; i--) back[i] = Math.min(want[i], back[i + 1] - gap(layer[i], layer[i + 1]));
-        const mix = want.map((_, i) => (fwd[i] + back[i]) / 2);
-        for (let i = 1; i < layer.length; i++) mix[i] = Math.max(mix[i], mix[i - 1] + gap(layer[i - 1], layer[i]));
-        layer.forEach((id, i) => { node(id).slot = mix[i]; });
-    };
-    for (let pass = 0; pass < NUDGES; pass++) {
-        for (let l = 1; l < order.length; l++) settle(order[l], ['up']);
-        for (let l = order.length - 2; l >= 0; l--) settle(order[l], ['down']);
+        };
+        if (anchored) {
+            // old quests hold their slots; new ones (and waypoints) find a place between their neighbours
+            for (const id of ids) node(id).slot = node(id).seed ?? 0;
+            const keeps = (/** @type {string} */ id) => node(id).real && prev.has(id);
+            for (let pass = 0; pass < 4; pass++) {
+                for (const layer of order) {
+                    const want = layer.map((id) => (keeps(id) ? /** @type {number} */ (prev.get(id)) : neighbourMean(id, ['up', 'down'])));
+                    spread(want, gapsOf(layer)).forEach((s, i) => { node(layer[i]).slot = s; });
+                }
+            }
+        } else {
+            for (const layer of order) {
+                let at = 0;
+                layer.forEach((id, i) => { if (i) at += gap(layer[i - 1], id); node(id).slot = at; });
+                const mid = at / 2;
+                for (const id of layer) node(id).slot -= mid;
+            }
+            const settle = (/** @type {string[]} */ layer, /** @type {('up' | 'down')[]} */ sides) => {
+                spread(layer.map((id) => neighbourMean(id, sides)), gapsOf(layer)).forEach((s, i) => { node(layer[i]).slot = s; });
+            };
+            for (let pass = 0; pass < NUDGES; pass++) {
+                for (let l = 1; l < order.length; l++) settle(order[l], ['up']);
+                for (let l = order.length - 2; l >= 0; l--) settle(order[l], ['down']);
+            }
+            for (const layer of order) settle(layer, ['up', 'down']);
+            const all = ids.map((id) => node(id).slot);
+            const mid = (Math.min(...all) + Math.max(...all)) / 2;
+            for (const id of ids) node(id).slot -= mid;
+        }
+        for (const layer of order) layer.forEach((id, row) => { if (node(id).real) get(id).row = layer.filter((x, i) => i < row && node(x).real).length; });
+        const slots = ids.map((id) => node(id).slot);
+        placed.push({ ids, lo: Math.min(...slots), hi: Math.max(...slots), anchored, shift: 0 });
     }
-    for (const layer of order) settle(layer, ['up', 'down']);
 
-    // write back, centred
-    const real = actions.map((a) => node(a.id).slot);
-    const lo = actions.length ? Math.min(...real) : 0, hi = actions.length ? Math.max(...real) : 0, mid = (lo + hi) / 2;
-    const layers = order.map((layer) => layer.filter((id) => node(id).real));
-    layers.forEach((layer) => layer.forEach((id, row) => { const a = get(id); a.row = row; a.slot = node(id).slot - mid; }));
+    // 6. chains: the laid-out ones keep their places unless they now overlap; new ones go below
+    const old = placed.filter((c) => c.anchored).sort((a, b) => a.lo + a.hi - (b.lo + b.hi));
+    const fresh = placed.filter((c) => !c.anchored);
+    if (old.length) {
+        const centres = spread(old.map((c) => (c.lo + c.hi) / 2), old.map((c, i) => (i ? (old[i - 1].hi - old[i - 1].lo + c.hi - c.lo) / 2 + CHAIN_GAP : 0)));
+        old.forEach((c, i) => { c.shift = centres[i] - (c.lo + c.hi) / 2; });
+    }
+    let bottom = old.length ? Math.max(...old.map((c) => c.hi + c.shift)) + CHAIN_GAP : 0;
+    for (const c of fresh) {
+        c.shift = bottom - c.lo;
+        bottom += c.hi - c.lo + CHAIN_GAP;
+    }
+    if (!old.length && fresh.length) { // nothing laid out before: centre the stack
+        const mid = (bottom - CHAIN_GAP) / 2;
+        for (const c of fresh) c.shift -= mid;
+    }
+    for (const c of placed) for (const id of c.ids) node(id).slot += c.shift;
+
+    // write back
+    /** @type {string[][]} */
+    const layers = [];
+    for (const a of shown) (layers[a.layer] ??= []).push(a.id);
+    for (let i = 0; i < layers.length; i++) layers[i] = (layers[i] ?? []).sort((a, b) => node(a).slot - node(b).slot);
+    /** @type {Map<string, number>} */
+    const slots = new Map();
+    for (const a of shown) { a.slot = node(a.id).slot; slots.set(a.id, a.slot); }
     /** @type {Map<string, number[]>} */
     const routes = new Map();
-    for (const a of actions) {
-        for (const c of a.children) {
+    for (const a of shown) {
+        for (const c of kids(a.id)) {
             const way = [];
-            for (let l = a.layer + 1; l < get(c).layer; l++) way.push(node(`\u0000${a.id}>${c}@${l}`).slot - mid);
+            for (let l = a.layer + 1; l < get(c).layer; l++) way.push(node(wayId(a.id, c, l)).slot);
             routes.set(`${a.id}>${c}`, way);
         }
     }
-    return { layers, depth: actions.length ? [lo - mid, hi - mid] : [0, 0], routes };
+    const real = shown.map((a) => a.slot);
+    return { layers, depth: shown.length ? [Math.min(...real), Math.max(...real)] : [0, 0], routes, slots };
 }
 
 /**
@@ -257,9 +377,10 @@ export function trace(analysis, id, way) {
 /**
  * Everything the views need: each action's state and grid position, the bottlenecks
  * (incomplete actions whose prerequisites are all done) and whether it's complete.
- * @param {Roadmap | null | undefined} input @returns {RoadmapAnalysis}
+ * `previous`: the slots of the last layout (the Anvil keeps them), so an edit moves little.
+ * @param {Roadmap | null | undefined} input @param {AnalyzeOptions} [options] @returns {RoadmapAnalysis}
  */
-export function analyze(input) {
+export function analyze(input, { previous = null } = {}) {
     const roadmap = orEmpty(input);
     const done = new Set(roadmap.done);
     /** @type {Map<string, ActionInfo>} */
@@ -267,11 +388,14 @@ export function analyze(input) {
     for (const a of roadmap.actions) {
         byId.set(a.id, { id: a.id, title: a.title, notes: a.notes ?? '', skills: a.skills ?? [], parents: [], children: [], state: 'locked', standby: !!a.standby, layer: 0, row: 0, slot: 0 });
     }
+    /** @type {[string, string][]} */
+    const links = [];
     for (const [a, b] of roadmap.edges) {
         const src = byId.get(a), tgt = byId.get(b);
         if (!src || !tgt) continue;
         src.children.push(b);
         tgt.parents.push(a);
+        links.push([a, b]);
     }
     const actions = [...byId.values()];
     for (const info of actions) {
@@ -279,10 +403,11 @@ export function analyze(input) {
         info.standby &&= info.state === 'ready'; // only a ready quest can be standing by
     }
 
-    const { layers, depth, routes } = tidy(actions, byId);
+    const visible = actions;
+    const { layers, depth, routes, slots } = tidy(visible, links, previous);
     const doneCount = actions.filter((a) => a.state === 'done').length;
     return {
-        actions, byId, layers, depth, routes,
+        actions, byId, visible, links, layers, depth, routes, slots,
         total: actions.length,
         doneCount,
         bottlenecks: actions.filter((a) => a.state === 'ready'),

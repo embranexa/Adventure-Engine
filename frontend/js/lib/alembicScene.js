@@ -278,14 +278,14 @@ export class AlembicScene {
         const targets = new Set(targetIds);
         // tracing: the selected quest and its chain stay lit
         this.focus = traceIds ? new Set([...traceIds, ...(selectedId ? [selectedId] : [])]) : null;
-        const ids = new Set(analysis.actions.map((a) => a.id));
+        const ids = new Set(analysis.visible.map((a) => a.id));
         for (const [id, node] of this.nodes) {
             if (!ids.has(id)) this._removeNode(id, node);
         }
 
         const L = analysis.layers.length;
-        for (const info of analysis.actions) {
-            const x = (info.layer - (L - 1) / 2) * LAYER_X;
+        for (const info of analysis.visible) {
+            const x = info.layer * LAYER_X; // step 0 at x = 0: growing to the right moves nothing already there
             const z = info.slot * ROW_Z; // roadmap.js lays it out (tidy)
             let node = this.nodes.get(info.id);
             if (!node) node = this._addNode(info, x, z);
@@ -309,15 +309,17 @@ export class AlembicScene {
 
         this._rebuildEdges(analysis);
 
-        // floor follows the roadmap's size
+        // floor follows the roadmap's size, under its middle
         const span = Math.max(L * LAYER_X, (analysis.depth[1] - analysis.depth[0] + 1) * ROW_Z);
+        const mid = this._middle(analysis);
+        this.floor.position.set(mid.x, -0.2, mid.z);
         this.floor.scale.setScalar(Math.max(300, span * 1.6));
 
-        if (analysis.actions.length && (refit || !this._fitted)) {
+        if (analysis.visible.length && (refit || !this._fitted)) {
             this.fit(analysis);
             this._fitted = true;
         }
-        if (!analysis.actions.length) this._fitted = false;
+        if (!analysis.visible.length) this._fitted = false;
     }
 
     _addNode(info, x, z) {
@@ -452,15 +454,15 @@ export class AlembicScene {
     _rebuildEdges(analysis) {
         for (const e of this.edges) this.edgeGroup.remove(...e.segs, ...e.joints, e.cone, e.packet);
         this.edges = [];
-        const L = analysis.layers.length;
-        const xOf = (layer) => (layer - (L - 1) / 2) * LAYER_X;
+        const xOf = (layer) => layer * LAYER_X;
         // jogs crossing the same gap spread out so their upright runs don't lie on one another;
         // a still's outgoing pipes share one jog, so they branch like a manifold
         /** @type {Map<number, Set<string>>} */
         const gaps = new Map();
         const plans = [];
-        for (const info of analysis.actions) {
-            for (const childId of info.children) {
+        for (const [fromId, childId] of analysis.links) {
+            {
+                const info = analysis.byId.get(fromId);
                 const child = analysis.byId.get(childId);
                 const slots = analysis.routes?.get(`${info.id}>${childId}`) ?? [];
                 const way = slots.map((slot, i) => new THREE.Vector3(xOf(info.layer + i + 1), PIPE_Y, slot * ROW_Z));
@@ -557,6 +559,12 @@ export class AlembicScene {
         return [s.p, ...pts.slice(s.i + 1, t.i + 1), t.p];
     }
 
+    /** The middle of the roadmap on the floor (steps run from x = 0; slots aren't centred). */
+    _middle(analysis) {
+        const L = Math.max(1, analysis.layers.length);
+        return { x: ((L - 1) * LAYER_X) / 2, z: ((analysis.depth[0] + analysis.depth[1]) / 2) * ROW_Z };
+    }
+
     /** Frame the whole roadmap. */
     fit(analysis) {
         const L = Math.max(1, analysis.layers.length);
@@ -565,7 +573,8 @@ export class AlembicScene {
         const rect = this.container.getBoundingClientRect();
         const aspect = rect.width && rect.height ? rect.width / rect.height : 1.6;
         const zoom = Math.min(FRUSTUM / (diag * 0.62 + 40), (FRUSTUM * aspect) / (diag * 1.05 + 40));
-        this.controls.target.set(0, COLUMN_H / 3, 0);
+        const mid = this._middle(analysis);
+        this.controls.target.set(mid.x, COLUMN_H / 3, mid.z);
         this.camera.position.copy(VIEW_DIR).multiplyScalar(500).add(this.controls.target);
         this.camera.zoom = THREE.MathUtils.clamp(zoom, 0.35, 2.4);
         this.camera.updateProjectionMatrix();

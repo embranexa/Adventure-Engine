@@ -1,0 +1,113 @@
+# Anvil: difficulty, bosses, decompose, stable layout, dormant — build plan
+
+Branch `anvil-bosses`, one commit per phase. Decisions from the 2026-12-05 session.
+
+## 0. Resume here
+
+| Phase | What | Status |
+|---|---|---|
+| 1 | Stable layout + Tidy button | done |
+| 2 | Difficulty 1–5 + vessel tiers | — |
+| 3 | Boss effects (tiers 4–5) | — |
+| 4 | Decompose (one level of groups) | — |
+| 5 | Dormant adventures | — |
+
+## 1. Stable layout
+
+Problem: `tidy()` in `frontend/js/lib/roadmap.js` lays everything out from scratch on every edit.
+Ordering starts from insertion order, the result is re-centred, unconnected chains are mixed
+together, and x is centred on the number of steps.
+
+- `analyze(roadmap, { previous, open })`. `previous` maps id → slot from the last layout.
+- **Components.** Each weakly connected chain is laid out on its own. Afterwards chains are pushed
+  apart only as far as needed. Chains with no history go below the rest, in action order.
+- **Ordering.** Seeded from previous slots. A node with no history uses its neighbours' slots. A
+  waypoint is interpolated between its link's ends. The crossing-reduction passes are accepted
+  only if they remove a crossing.
+- **Placement.** A node with a previous slot wants that slot. A new node wants its neighbours'
+  mean. Gaps are then enforced. Nothing is re-centred.
+- **x.** Step 0 sits at x = 0, not centred. The camera fit frames the bounding box.
+- The panel keeps the last layout per adventure in localStorage (`anvil.layout.<id>`).
+- **Tidy** (HUD button) lays out from scratch, reframes, and the result becomes the new history.
+- The camera refits only on adventure change, Tidy, or ⌂.
+
+## 2. Difficulty
+
+- `action.difficulty`: 1–5. Absent means 3, which is today's still.
+- Script: `A1[Pack]*4` (`*N` after the token; also `A1*4`). `toScript` omits `*3`.
+- Server (`normalize`): int 1–5, 3 dropped. Schema: `difficulty: int | None`.
+- Action bar: five pips to set it.
+
+**Vessels.** Each is a lathe profile. The liquid is an inner lathe clipped at the fill level, plus a
+surface disc, so any shape can fill.
+
+| Tier | Vessel | Shape | ~Volume |
+|---|---|---|---|
+| 1 | vial | slim round tube, cork | 0.3× |
+| 2 | flask | round-bottom flask with a neck, on a small stand | 0.65× |
+| 3 | still | today's hexagonal column | 1× |
+| 4 | retort-vat | squat octagonal iron-banded vat with a dome | 2× |
+| 5 | Aludel | tower of three stacked pots: dark iron body, liquid seen through glowing slits | 3.5× |
+
+- Fill speed falls with volume.
+- Labels sit above each vessel's own top.
+- Pipe trimming uses each vessel's radius.
+
+## 3. Boss effects (tiers 4–5)
+
+- **Magic circle** under the vessel: 4 has two counter-rotating rings, 5 has three plus runes and is
+  crimson-tinted. Drawn on canvas, additive.
+- **Shadow pool** on the floor.
+- **Heartbeat** (lub-dub) instead of the sine pulse.
+- **Heavy, slow liquid** with a surface wobble.
+- **Chains** (tier 5, and every decomposed group): taut when ready, slack when locked, snapped
+  pieces lying on the floor when done. In a group, one chain per member, snapped as members finish.
+- **Embers** (5) or **steam** (4): a small Points system.
+- **Heavier pipes:** thicker into a boss.
+- **Title plate:** difficulty pips on every label; tier 5 in small caps with a crown.
+- **Awakening** (locked → ready): circle flare, chains snap taut.
+- **Defeat** (→ done): chains shatter into sparks, a floor shockwave, nearby vessels rock. The boss
+  stays gilded as a trophy (gold cap; crown on tier 5).
+
+## 4. Decompose (one level)
+
+- `action.group = <parent id>` marks a member. A parent with ≥1 member is a group.
+- **Rules** (roadmap.js and roadmap.py both enforce them):
+  - The parent has difficulty ≥ 4 and is not itself a member.
+  - Each member's difficulty is below its parent's.
+  - A link that touches a member must stay inside that member's group.
+- **State.**
+  - A member is ready when its group's prerequisites and its own in-group prerequisites are done.
+  - The parent is done exactly when every member is done. The cascade keeps this true and the
+    server enforces it.
+  - The parent is never standby, never a quest (not a bottleneck), never a target.
+- **Counts** (progress, `phase_for`, ledger pay, `nextActionPay`) count leaves only, not group parents.
+- **Decompose** is offered on difficulty 4–5, not done, not a member. It adds a first member
+  (difficulty 1), opens the group, and focuses the member's title.
+- **Linking** a member to something outside its group links the group instead.
+- **Deleting:** a parent goes with its members (after a confirm). Deleting the last member returns
+  the parent to a plain action.
+- **Open/closed** is view state (localStorage `anvil.open.<id>`). Double-click a group to open or
+  close it (groups can't be completed by hand).
+- **Open layout.** Members replace the parent. External links fan to entry and exit members.
+  Members stay contiguous in each step, and other nodes are pushed out of the group's band. The
+  group's floor becomes a magic-circle arena (ellipse) with a clickable title.
+- **Script:**
+  ```
+  subgraph A3[Move house]*5
+    A3a[Book van] --> A3b[Pack]
+  end
+  ```
+
+## 5. Dormant
+
+- The `waiting` flag becomes `dormant` (☾). A migration rewrites stored flags (none existed on
+  2026-12-05) and saved filters.
+- `adventures.dormant_until` (date, nullable).
+  - The triage sweeper clears the flag once the date has passed.
+  - The frontend also treats a past date as awake.
+- **Crucible:** dormant adventures and their targets are hidden. A collapsible "☾ Dormant" strip
+  at the bottom lists them with their wake dates and a Wake button.
+- **Oracle:** "stuck" ignores dormant adventures.
+- **Node card:** the flag toggle, plus a "until" date when it is on.
+- **Anvil:** a dormant overlay. Circles stop turning, the liquid stills, the glass frosts.

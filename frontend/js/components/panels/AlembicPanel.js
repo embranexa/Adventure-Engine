@@ -14,6 +14,26 @@ import { focusedWindow } from '../../lib/windows.js';
 
 const SKILL = /** @type {EntityType[]} */ (['skill']);
 
+/**
+ * The last layout of an adventure's roadmap (id -> slot), kept between edits and visits so an
+ * edit moves as little as possible (roadmap.js tidy). Tidy starts it afresh.
+ * @param {string} adventureId @returns {Map<string, number> | null}
+ */
+function loadLayout(adventureId) {
+    try {
+        const raw = JSON.parse(localStorage.getItem(`anvil.layout.${adventureId}`) ?? 'null');
+        return raw && typeof raw === 'object' ? new Map(Object.entries(raw).filter(([, v]) => typeof v === 'number')) : null;
+    } catch {
+        return null;
+    }
+}
+
+/** @param {string} adventureId @param {Map<string, number>} slots */
+function storeLayout(adventureId, slots) {
+    const round = Object.fromEntries([...slots].map(([id, v]) => [id, Math.round(v * 1000) / 1000]));
+    try { localStorage.setItem(`anvil.layout.${adventureId}`, JSON.stringify(round)); } catch { /* full: the layout just isn't kept */ }
+}
+
 /** @typedef {'ready' | 'target' | 'standby' | 'done'} QuestStatus */
 const STATUS = /** @type {{ key: QuestStatus, label: string, hint: string }[]} */ ([
     { key: 'ready', label: '● Ready', hint: 'Ready: nothing in its way' },
@@ -119,7 +139,15 @@ export function AlembicPanel() {
 
     const adventure = item?.kind === 'adventure' ? item : null;
     const roadmap = orEmpty(adventure?.roadmap);
-    const analysis = useMemo(() => analyze(roadmap), [roadmap]);
+    // Tidy: one layout from scratch (no history), framed afresh
+    const [tidyCount, setTidyCount] = useState(0);
+    const tidied = useRef({ count: 0, refit: false });
+    const analysis = useMemo(() => {
+        const fresh = tidied.current.count !== tidyCount;
+        if (fresh) tidied.current = { count: tidyCount, refit: true };
+        return analyze(roadmap, { previous: fresh || !adventure ? null : loadLayout(adventure.id) });
+    }, [roadmap, adventure?.id, tidyCount]);
+    useEffect(() => { if (adventure && analysis.visible.length) storeLayout(adventure.id, analysis.slots); }, [analysis]);
     const titles = useMemo(() => new Map(roadmap.actions.map((a) => [a.id, a.title])), [roadmap]);
 
     const hostRef = useRef(/** @type {HTMLDivElement | null} */ (null));
@@ -136,7 +164,7 @@ export function AlembicPanel() {
 
     // a new adventure: drop the action selection, reframe the view
     const shownId = useRef(/** @type {string | null} */ (null));
-    const refit = shownId.current !== (adventure?.id ?? null);
+    const refit = shownId.current !== (adventure?.id ?? null) || tidied.current.refit;
     useEffect(() => {
         setSelected(null);
         setLinkFrom(null);
@@ -188,7 +216,7 @@ export function AlembicPanel() {
         // ?v= forces one fresh download past a copy cached before the server sent
         // Cache-Control: no-cache (a hard reload doesn't bypass the cache for lazy imports).
         // @ts-ignore -- the query string hides the module's path from the type checker
-        import('../../lib/alembicScene.js?v=12')
+        import('../../lib/alembicScene.js?v=13')
             .then(({ AlembicScene }) => {
                 if (disposed || !hostRef.current) return;
                 sceneRef.current = new AlembicScene(hostRef.current, {
@@ -226,6 +254,7 @@ export function AlembicPanel() {
         sceneRef.current.setColors(colors.todo, colors.done);
         sceneRef.current.update(analysis, { selectedId: selected, linkFromId: linkFrom, targetIds, traceIds, refit });
         shownId.current = adventure?.id ?? null;
+        tidied.current.refit = false;
     }, [analysis, selected, linkFrom, status, adventure?.id, colors.todo, colors.done, verbs, targetKey, traceKey]);
 
     // finishing the last action makes every still flare
@@ -303,6 +332,8 @@ export function AlembicPanel() {
                     `}
                     <button className="cls-layer" onClick=${() => add(null)} title="Add a quest that doesn't depend on anything">+ Quest</button>
                     <button className="cls-layer" onClick=${() => showPanel('scripter')} title="Edit the roadmap as text in the Scripter">Script ⟶</button>
+                    ${analysis.total > 1 && html`<button className="cls-layer" onClick=${() => setTidyCount((n) => n + 1)}
+                        title="Lay the roadmap out afresh: fewest crossings, evenly spaced. Edits otherwise keep quests where they are">✧ Tidy</button>`}
                     <button className="cls-layer" onClick=${() => setPipes(pipes === 'square' ? 'spline' : 'square')}
                         title=${`Pipes run ${pipes === 'square' ? 'square' : 'as curves'}: click for ${pipes === 'square' ? 'curves' : 'square'}`}>${pipes === 'square' ? '⌐ Square' : '∿ Spline'}</button>
                     <${BountyControl} key=${adventure.id} adventure=${adventure} />
