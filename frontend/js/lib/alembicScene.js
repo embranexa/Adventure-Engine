@@ -1341,12 +1341,14 @@ export class AlembicScene {
             shown.push({ node, x, y, z: this._v.z });
         }
         this._declutter(shown);
-        for (const ar of this.arenas.values()) { // an arena's title on its near edge
-            this._v.set(ar.group.position.x, 1, ar.group.position.z + ar.group.scale.z * 0.97);
+        for (const ar of this.arenas.values()) { // an arena's title just past its far edge, kept in view
+            this._v.set(ar.group.position.x, 1, ar.group.position.z - ar.group.scale.z * 1.02);
             this._v.project(this.camera);
-            const off = this._v.z > 1 || Math.abs(this._v.x) > 1.2 || Math.abs(this._v.y) > 1.2;
-            ar.label.style.display = off ? 'none' : '';
-            if (!off) ar.label.style.transform = `translate(${((this._v.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((-this._v.y * 0.5 + 0.5) * h).toFixed(1)}px) translate(-50%, 4px)`;
+            const half = (ar.label.offsetWidth || 160) / 2 + 8;
+            const x = THREE.MathUtils.clamp((this._v.x * 0.5 + 0.5) * w, half, Math.max(half, w - half));
+            const y = THREE.MathUtils.clamp((-this._v.y * 0.5 + 0.5) * h, 60, Math.max(60, h - 160));
+            ar.label.style.display = this._v.z > 1 ? 'none' : '';
+            ar.label.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
         }
     }
 

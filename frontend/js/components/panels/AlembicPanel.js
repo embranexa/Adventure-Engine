@@ -63,10 +63,10 @@ const STATUS = /** @type {{ key: QuestStatus, label: string, hint: string }[]} *
  *           onRename: (t: string) => void, onNotes: (t: string) => void, onSkills: (ids: string[]) => void, onLink: () => void,
  *           onAddNext: () => void, onDelete: () => void, autoFocus: boolean,
  *           onDifficulty: (level: number) => void, levels: [number, number],
- *           opened: boolean, onToggleOpen: () => void, onDecompose: (() => void) | null, onAddMember: () => void }} props
+ *           opened: boolean, onToggleOpen: () => void, onDecompose: (() => void) | null, onAddMember: () => void, onCloseGroup: () => void }} props
  */
 function ActionBar({ info, linking, status, onStatus, waiting, trace, upCount, downCount, onTrace, onRename, onNotes, onSkills, onLink, onAddNext, onDelete, autoFocus, onDifficulty, levels,
-    opened, onToggleOpen, onDecompose, onAddMember }) {
+    opened, onToggleOpen, onDecompose, onAddMember, onCloseGroup }) {
     const isGroup = info.members.length > 0;
     const { verb, subject } = splitTitle(info.title);
     const [draft, setDraft] = useState(subject);
@@ -135,6 +135,7 @@ function ActionBar({ info, linking, status, onStatus, waiting, trace, upCount, d
             ${isGroup && html`
                 <button className=${`btn ${opened ? 'on' : ''}`} onClick=${onToggleOpen} title=${opened ? 'Close it: one vessel again' : 'Open it: its members, on its arena'}>${opened ? '⊖ Close' : '⊕ Open'}</button>
                 <button className="btn" onClick=${onAddMember} title="Add a member: one more easy piece of it">+ Member</button>`}
+            ${info.group && html`<button className="btn" onClick=${onCloseGroup} title=${`Close ${info.group}: one vessel again (Esc)`}>⊖ Close ${info.group}</button>`}
             ${onDecompose && html`<button className="btn alm-decompose" onClick=${onDecompose}
                 title="Break it down: a boss becomes a group of easier quests, done when they all are">⚔ Decompose</button>`}
             <button className=${`btn ${linking ? 'on' : ''}`} onClick=${onLink}
@@ -257,7 +258,7 @@ export function AlembicPanel() {
         // ?v= forces one fresh download past a copy cached before the server sent
         // Cache-Control: no-cache (a hard reload doesn't bypass the cache for lazy imports).
         // @ts-ignore -- the query string hides the module's path from the type checker
-        import('../../lib/alembicScene.js?v=14')
+        import('../../lib/alembicScene.js?v=15')
             .then(({ AlembicScene }) => {
                 if (disposed || !hostRef.current) return;
                 sceneRef.current = new AlembicScene(hostRef.current, {
@@ -307,6 +308,19 @@ export function AlembicPanel() {
         if (adventure && prev.id === adventure.id && !prev.complete && analysis.complete) sceneRef.current?.celebrate();
         wasComplete.current = { id: adventure?.id ?? null, complete: analysis.complete };
     }, [analysis.complete, adventure?.id]);
+
+    // Esc closes the selected (or selected member's) open group
+    const closable = selectedInfo ? (selectedInfo.group ?? (open.has(selectedInfo.id) ? selectedInfo.id : null)) : null;
+    useEffect(() => {
+        if (linkFrom || !closable) return;
+        const onKey = (/** @type {KeyboardEvent} */ e) => {
+            const tag = /** @type {HTMLElement | null} */ (e.target)?.tagName;
+            if (e.key === 'Escape' && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') toggleOpen(closable);
+        };
+        const win = focusedWindow();
+        win.addEventListener('keydown', onKey);
+        return () => win.removeEventListener('keydown', onKey);
+    }, [linkFrom, closable, open, selected]);
 
     // Esc leaves link mode
     useEffect(() => {
@@ -443,6 +457,7 @@ export function AlembicPanel() {
                             onToggleOpen=${() => toggleOpen(selectedInfo.id)}
                             onDecompose=${canDecompose(roadmap, selectedInfo.id) && !selectedInfo.members.length ? () => addTo(selectedInfo.id) : null}
                             onAddMember=${() => addTo(selectedInfo.id)}
+                            onCloseGroup=${() => selectedInfo.group && toggleOpen(selectedInfo.group)}
                             onLink=${() => setLinkFrom(linkFrom === selectedInfo.id ? null : selectedInfo.id)}
                             onAddNext=${() => add(selectedInfo.id)}
                             onDelete=${() => {

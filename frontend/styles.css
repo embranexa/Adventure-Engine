@@ -1116,7 +1116,7 @@ select.btn option { background: #0c0d10; color: var(--text); text-transform: non
 .alm-label.traced { outline: 1px solid color-mix(in srgb, var(--todo) 70%, transparent); outline-offset: 1px; opacity: 1; }
 /* an open group's arena: its title on the far edge of its circle */
 .alm-arena {
-    position: absolute; left: 0; top: 0; will-change: transform; pointer-events: auto; cursor: pointer; white-space: nowrap;
+    position: absolute; left: 0; top: 0; z-index: 9000; will-change: transform; pointer-events: auto; cursor: pointer; white-space: nowrap;
     padding: 2px 9px; border-radius: 10px; background: rgba(12, 4, 6, 0.8); color: color-mix(in srgb, var(--todo) 60%, #fff);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, #c02a35 50%, var(--todo)); font: 600 10px var(--font-display); letter-spacing: 0.14em; text-transform: uppercase;
 }
