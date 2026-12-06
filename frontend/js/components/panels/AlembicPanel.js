@@ -12,6 +12,7 @@ import { EntityPicker } from '../EntityPicker.js';
 import { VerbSelect } from '../VerbSelect.js';
 import { PromoteButton } from '../PromoteButton.js';
 import { focusedWindow } from '../../lib/windows.js';
+import { isDormant } from '../../lifecycle.js';
 
 const SKILL = /** @type {EntityType[]} */ (['skill']);
 
@@ -289,6 +290,8 @@ export function AlembicPanel() {
 
     // the actions' colours follow the adventure's matter (roadmapColors)
     const colors = roadmapColors(adventure?.phase ?? 'decomposing');
+    const dormant = !!adventure && isDormant(adventure);
+    useEffect(() => { sceneRef.current?.setDormant(dormant); }, [dormant, status]);
     useEffect(() => {
         if (!sceneRef.current) return;
         sceneRef.current.setColors(colors.todo, colors.done);
@@ -413,6 +416,8 @@ export function AlembicPanel() {
 
                 ${linkFrom && html`<div className="alm-notice link">Click the quest that comes after ${linkFrom} · click a linked one to unlink · Esc to cancel</div>`}
                 ${!linkFrom && notice && html`<div className="alm-notice">${notice}</div>`}
+                ${!linkFrom && !notice && dormant && html`<div className="alm-notice dormant">❄ Dormant${adventure.dormant_until
+                    ? ` until ${new Date(`${adventure.dormant_until}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}: out of the Crucible for now</div>`}
 
                 <div className="alm-bottom">
                     ${analysis.complete && target && html`<${PromoteButton} key=${adventure.id} adventureId=${adventure.id} target=${target} />`}

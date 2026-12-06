@@ -10,7 +10,7 @@ Branch `anvil-bosses`, one commit per phase. Decisions from the 2026-12-05 sessi
 | 2 | Difficulty 1–5 + vessel tiers | done |
 | 3 | Boss effects (tiers 4–5) | done |
 | 4 | Decompose (one level of groups) | done |
-| 5 | Dormant adventures | — |
+| 5 | Dormant adventures | done |
 
 ## 1. Stable layout
 
@@ -101,7 +101,7 @@ surface disc, so any shape can fill.
 
 ## 5. Dormant
 
-- The `waiting` flag becomes `dormant` (☾). A migration rewrites stored flags (none existed on
+- The `waiting` flag becomes `dormant` (❄; ☾ is already the Oracle's "coming up"). A migration rewrites stored flags (none existed on
   2026-12-05) and saved filters.
 - `adventures.dormant_until` (date, nullable).
   - The triage sweeper clears the flag once the date has passed.

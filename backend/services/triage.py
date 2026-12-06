@@ -396,11 +396,28 @@ async def _has_artifacts(session: AsyncSession, series_id: uuid.UUID) -> bool:
     return await session.scalar(select(Adventure.id).where(Adventure.series_id == series_id, Adventure.phase != "killed").limit(1)) is not None
 
 
+async def wake_dormant() -> int:
+    """Wake dormant adventures whose day has come: drop the flag and the day, so they're back
+    in the Crucible. Returns how many woke; broadcasts if any did."""
+    today = datetime.now().date()  # the day where the server is (the user's)
+    async with SessionLocal() as session:
+        rows = (await session.scalars(select(Adventure).where(Adventure.dormant_until.is_not(None), Adventure.dormant_until <= today))).all()
+        for adventure in rows:
+            adventure.flags = [f for f in adventure.flags or [] if f != "dormant"]
+            adventure.dormant_until = None
+        await session.commit()
+    if rows:
+        log.info("woke %d dormant adventure(s)", len(rows))
+        await broadcast_pools()
+    return len(rows)
+
+
 async def run_sweeper() -> None:
-    """Background loop: check for missed adventures every SWEEP_INTERVAL_S."""
+    """Background loop: every SWEEP_INTERVAL_S, check for missed adventures and wake dormant ones."""
     while True:
-        try:
-            await sweep_missed()
-        except Exception:  # noqa: BLE001 - keep the loop alive; the next run may succeed
-            log.exception("missed-adventure sweep failed")
+        for job in (sweep_missed, wake_dormant):
+            try:
+                await job()
+            except Exception:  # noqa: BLE001 - keep the loop alive; the next run may succeed
+                log.exception("%s failed", job.__name__)
         await asyncio.sleep(SWEEP_INTERVAL_S)

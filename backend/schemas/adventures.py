@@ -138,7 +138,8 @@ class AdventureFields(BaseModel):
     costs: str | None = None
     rewards: str | None = None
     # flags (backend.db.models.ADVENTURE_FLAGS): the full set it should carry; [] clears them
-    flags: list[Literal["important", "urgent", "favorite", "maybe", "waiting"]] | None = None
+    flags: list[Literal["important", "urgent", "favorite", "maybe", "dormant"]] | None = None
+    dormant_until: date | None = None  # with the dormant flag: the day it wakes (back in the Crucible)
 
     def sent(self) -> dict[str, Any]:
         """The fields sent, in full (exclude_unset would also drop nested defaults)."""

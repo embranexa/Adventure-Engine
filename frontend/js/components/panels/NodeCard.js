@@ -280,15 +280,23 @@ function FlagToggles({ adventure }) {
         if (next.has(f)) next.delete(f); else next.add(f);
         setError(await updateAdventure(adventure.id, { flags: [...next] }));
     };
+    const titleOf = (/** @type {AdventureFlag} */ key, /** @type {string} */ label) => (key === 'dormant'
+        ? (flags.has(key) ? 'Wake it: back in the Crucible' : 'Dormant: nothing to do for a long while (a reply months off). Out of the Crucible until it wakes')
+        : `${flags.has(key) ? 'Unflag' : 'Flag as'} ${label.toLowerCase()}`);
     return html`
         <div className="nc-flags">
             ${Object.entries(ADVENTURE_FLAGS).map(([key, f]) => html`
                 <button key=${key} className=${`nc-flag ${flags.has(/** @type {AdventureFlag} */ (key)) ? 'on' : ''}`} style=${{ '--f': f.color }}
-                    title=${`${flags.has(/** @type {AdventureFlag} */ (key)) ? 'Unflag' : 'Flag as'} ${f.label.toLowerCase()}`}
+                    title=${titleOf(/** @type {AdventureFlag} */ (key), f.label)}
                     onClick=${() => toggle(/** @type {AdventureFlag} */ (key))}>
                     <span>${f.glyph}</span> ${f.label}
                 </button>
             `)}
+            ${flags.has('dormant') && html`
+                <label className="nc-dormant" title="The day it wakes: back in the Crucible. Empty: until you wake it">
+                    ❄ until <input type="date" value=${adventure.dormant_until ?? ''}
+                        onChange=${async (/** @type {any} */ e) => setError(await updateAdventure(adventure.id, { dormant_until: e.target.value || null }))} />
+                </label>`}
             ${error && html`<div className="nc-error">${error}</div>`}
         </div>
     `;

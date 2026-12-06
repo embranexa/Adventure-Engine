@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { html } from '../../html.js';
 import { useWorkspaceStore } from '../../store.js';
-import { PHASE_STAGES } from '../../lifecycle.js';
+import { PHASE_STAGES, isDormant } from '../../lifecycle.js';
 import { analyze, promotionTarget, toggleDone } from '../../lib/roadmap.js';
 import { safeHttpUrl } from '../../events.js';
 import { nextActionPay, remaining } from '../../lib/bounty.js';
@@ -65,6 +65,31 @@ export function QuestCover({ adventure }) {
 }
 
 /**
+ * Dormant adventures (out of the Crucible for now), folded away at the bottom: when each
+ * wakes, and a button to wake it now.
+ * @param {{ adventures: AdventureRecord[] }} props
+ */
+function DormantStrip({ adventures }) {
+    const updateAdventure = useWorkspaceStore((s) => s.updateAdventure);
+    const selectItem = useWorkspaceStore((s) => s.selectItem);
+    const itemsById = useWorkspaceStore((s) => s.itemsById);
+    if (!adventures.length) return null;
+    const day = (/** @type {string} */ iso) => new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    return html`
+        <details className="ql-dormant">
+            <summary title="Under way, nothing to do for a long while: out of the Crucible until they wake">❄ Dormant <b>${adventures.length}</b></summary>
+            ${adventures.map((a) => html`
+                <div key=${a.id} className="ql-dormant-row">
+                    <button className="ql-dormant-title" disabled=${!itemsById[a.id]} onClick=${() => selectItem(a.id, 'quests')}>${a.title}</button>
+                    <span className="ql-dormant-when">${a.dormant_until ? `wakes ${day(a.dormant_until)}` : 'until woken'}</span>
+                    <button className="btn ghost" title="Wake it: back in the Crucible"
+                        onClick=${() => updateAdventure(a.id, { flags: a.flags.filter((f) => f !== 'dormant') })}>Wake</button>
+                </div>`)}
+        </details>
+    `;
+}
+
+/**
  * The quest log: for every adventure that is alloy (constructing), its bottlenecks —
  * the first unfinished actions of its roadmap, the ones not waiting on anything else.
  * Completing one may unlock the next. A finished roadmap offers its promotion.
@@ -86,10 +111,11 @@ export function QuestsPanel() {
 
     const groups = useMemo(
         () => adventures
-            .filter((a) => a.phase === 'constructing')
+            .filter((a) => a.phase === 'constructing' && !isDormant(a)) // dormant: out of sight until it wakes
             .map((a) => ({ adventure: a, analysis: analyze(a.roadmap) })),
         [adventures],
     );
+    const dormant = useMemo(() => adventures.filter((a) => BUILDING.has(a.phase) && isDormant(a)), [adventures]);
     const crucible = PHASE_STAGES.constructing;
 
     // the targets (pins), in order. Done ones, standing-by ones (and deleted ones) leave; locked ones
@@ -105,7 +131,7 @@ export function QuestsPanel() {
         if (kept.length !== pins.length) setPins(kept);
     }, [adventures, pins]);
     const targeted = pins.flatMap((pin) => {
-        const adventure = adventures.find((a) => a.id === pin.adventure && BUILDING.has(a.phase));
+        const adventure = adventures.find((a) => a.id === pin.adventure && BUILDING.has(a.phase) && !isDormant(a));
         const quest = adventure && analyze(adventure.roadmap).bottlenecks.find((q) => q.id === pin.action);
         return quest ? [{ pin, adventure, quest }] : [];
     });
@@ -143,6 +169,7 @@ export function QuestsPanel() {
                 <div className="nc-empty">No alloy yet
                     <small>Adventures that become alloy list their next quests here</small>
                 </div>
+                <${DormantStrip} adventures=${dormant} />
             </div>
         `;
     }
@@ -240,6 +267,7 @@ export function QuestsPanel() {
                         </section>
                     `;
                 })}
+                <${DormantStrip} adventures=${dormant} />
             </div>
         </div>
     `;

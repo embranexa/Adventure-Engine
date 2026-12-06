@@ -139,6 +139,8 @@ interface AdventureRecord extends Omit<EventRecord, 'source' | 'api_id' | 'start
     stats: Record<string, unknown>;
     /** Set by hand (js/lifecycle.js ADVENTURE_FLAGS). */
     flags: AdventureFlag[];
+    /** With the dormant flag: the day (YYYY-MM-DD) it wakes; null: until woken by hand. */
+    dormant_until: string | null;
     /** Action roadmap (Anvil), or null before one is drafted. */
     roadmap: Roadmap | null;
     /** Linked entities (the Codex). */
@@ -236,7 +238,7 @@ type AdventureChanges = Partial<{
     cover_url: string | null; start_time: string | null; end_time: string | null; timezone: string | null;
     venue: string | null; address: string | null; city: string | null; lat: number | null; lon: number | null;
     all_day: boolean | null; recurrence: { days: number[]; until: string | null } | null;
-    costs: string | null; rewards: string | null; flags: AdventureFlag[];
+    costs: string | null; rewards: string | null; flags: AdventureFlag[]; dormant_until: string | null;
     objectives: Objective[]; preparations: Preparation[]; adversaries: Adversary[];
 }>;
 
@@ -281,7 +283,7 @@ interface TransferRecord {
 /** siphon: back to their harvesters · purge: to the Sump · keep: stay in the centrifuge */
 type ExcludedFate = 'siphon' | 'purge' | 'keep';
 
-type AdventureFlag = 'important' | 'urgent' | 'favorite' | 'maybe' | 'waiting';
+type AdventureFlag = 'important' | 'urgent' | 'favorite' | 'maybe' | 'dormant';
 
 type Grade = 'specimen' | 'ore';
 type FacetKey = 'grade' | 'source' | 'tag' | 'city' | 'region' | 'metro' | 'flag' | 'collaboration' | 'leader' | 'type' | 'phase' | 'review';

@@ -74,6 +74,8 @@ def _migrate_names(conn: Connection) -> None:
                              WHERE discoveries LIKE '%"type": "contact"%'"""))
     if "adventures" in tables:
         conn.execute(text("UPDATE adventures SET type = 'performance' WHERE type = 'song'"))
+        # 2026-12-05: the waiting flag became dormant (out of the Crucible for now)
+        conn.execute(text("""UPDATE adventures SET flags = REPLACE(flags, '"waiting"', '"dormant"') WHERE flags LIKE '%"waiting"%'"""))
 
 
 def _unlink_spells(conn: Connection) -> None:
