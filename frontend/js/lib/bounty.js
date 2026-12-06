@@ -21,9 +21,11 @@ export function remaining(a) {
     return Math.max(0, b.total - b.paid_actions);
 }
 
-/** About what finishing the next action pays. @param {AdventureRecord} a */
+/** About what finishing the next action pays (groups aren't paid: their members are). @param {AdventureRecord} a */
 export function nextActionPay(a) {
-    const b = a.bounty, n = a.roadmap?.actions.length ?? 0, done = a.roadmap?.done?.length ?? 0;
+    const actions = a.roadmap?.actions ?? [], groups = new Set(actions.flatMap((x) => (x.group ? [x.group] : [])));
+    const quests = actions.filter((x) => !groups.has(x.id)), ticked = new Set(a.roadmap?.done ?? []);
+    const b = a.bounty, n = quests.length, done = quests.filter((x) => ticked.has(x.id)).length;
     if (!b || !n || done >= n) return 0;
     return Math.max(0, Math.floor((b.action_share * (done + 1)) / n + 0.5) - b.paid_actions);
 }

@@ -25,10 +25,10 @@ transitions log) are in PHASE_NODES and the *_NODE constants.
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, Float, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import JSON, Boolean, Date, Float, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.db.base import Base, UTCDateTime, utcnow
@@ -79,7 +79,7 @@ def harvester_node(source_name: str) -> str:
 ADVENTURE_TYPES = ("event", "item", "performance", "battle")
 WHEN_WHERE_TYPES = ("event", "performance", "battle")
 # Flags an adventure can carry (any number), set by hand; display in frontend/js/lifecycle.js
-ADVENTURE_FLAGS = ("important", "urgent", "favorite", "maybe", "waiting")
+ADVENTURE_FLAGS = ("important", "urgent", "favorite", "maybe", "dormant")  # dormant: out of the Crucible for now (was "waiting")
 
 # Phases set by hand from the node card; "killed" only via kill, "decommissioned" only from "completed".
 MANUAL_PHASES = ("queued", "classifying", "decomposing", "constructing", "consuming", "completed")
@@ -174,6 +174,8 @@ class Adventure(Base):
     # what it's worth: {effort, resistance, ratio, locked_at, part (a series: date | spent)}; see services/bounty.py, ledger.py
     bounty: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     flags: Mapped[list[str] | None] = mapped_column(JSON, default=list)  # ADVENTURE_FLAGS, set by hand
+    # dormant until this day (then the sweeper wakes it: services/triage.py wake_dormant); None: until woken by hand
+    dormant_until: Mapped[date | None] = mapped_column(Date, nullable=True)
     # what counts as winning: [{id, text, kind: primary | bonus, state: open | achieved | failed}]
     objectives: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, default=list, nullable=True)
     # what you ready for it: [{id, item (an item adventure's id) | null, text, checked, effects}]

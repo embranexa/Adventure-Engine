@@ -72,9 +72,11 @@ async def settle(session: AsyncSession, adventure: Adventure) -> bool:
     if not sealed and net[SEAL]:
         add("reversal", SEAL, -net[SEAL], f"{title}: seal broken")
     if not sealed or not net[SEAL]:  # a paid seal fixes the actions' pay too
+        from backend.services.roadmap import quests  # roadmap imports this module
+
         roadmap = adventure.roadmap or {}
-        actions, done = roadmap.get("actions") or [], set(roadmap.get("done") or [])
-        names = {a["id"]: a["title"] for a in actions}
+        actions, done = quests(roadmap), set(roadmap.get("done") or [])  # groups aren't paid: their members are
+        names = {a["id"]: a["title"] for a in roadmap.get("actions") or []}
         for ref in [r for r, n in net.items() if r != SEAL and n and r not in done]:
             add("reversal", ref, -net[ref], f"{title}: {names.get(ref, 'a quest')} undone")
         # what the done actions should have earned together, so small shares don't round away

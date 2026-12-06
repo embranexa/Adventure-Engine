@@ -94,6 +94,10 @@ def _apply(adventure: Adventure, changes: dict[str, Any]) -> None:
         if wanted - set(ADVENTURE_FLAGS):
             raise InvalidAdventure(f"unknown flags: {', '.join(sorted(wanted - set(ADVENTURE_FLAGS)))}")
         adventure.flags = [f for f in ADVENTURE_FLAGS if f in wanted]
+        if "dormant" not in wanted:
+            adventure.dormant_until = None  # awake: no wake day
+    if "dormant_until" in changes:
+        adventure.dormant_until = changes["dormant_until"] if "dormant" in (adventure.flags or []) else None
     if "objectives" in changes:
         rows = [{**o, "text": o["text"].strip()} for o in changes["objectives"] or []]
         _unique(rows, "objectives")

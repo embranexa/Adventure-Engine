@@ -138,7 +138,8 @@ class AdventureFields(BaseModel):
     costs: str | None = None
     rewards: str | None = None
     # flags (backend.db.models.ADVENTURE_FLAGS): the full set it should carry; [] clears them
-    flags: list[Literal["important", "urgent", "favorite", "maybe", "waiting"]] | None = None
+    flags: list[Literal["important", "urgent", "favorite", "maybe", "dormant"]] | None = None
+    dormant_until: date | None = None  # with the dormant flag: the day it wakes (back in the Crucible)
 
     def sent(self) -> dict[str, Any]:
         """The fields sent, in full (exclude_unset would also drop nested defaults)."""
@@ -159,6 +160,8 @@ class RoadmapAction(BaseModel):
     notes: str | None = Field(None, max_length=2000)
     skills: list[str] = Field(default_factory=list, max_length=10)  # ids of skill entities it practices
     standby: bool = False  # set by hand when only waiting is left; normalize keeps it only while not done
+    difficulty: int | None = Field(None, ge=1, le=5)  # 1-5; None: 3, the default
+    group: str | None = Field(None, max_length=40)  # a member of this decomposed action (services/roadmap.py)
 
 
 class RoadmapPayload(BaseModel):

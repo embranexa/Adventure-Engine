@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { html } from '../html.js';
 import { useWorkspaceStore } from '../store.js';
-import { PHASE_STAGES, SEEKING_PHASES } from '../lifecycle.js';
+import { PHASE_STAGES, SEEKING_PHASES, isDormant } from '../lifecycle.js';
 import { FAVOR_STATES, favorOf } from '../lib/favor.js';
 
 // The Oracle: the strip under the top bar, read first. One line says how things stand; each sign
@@ -54,7 +54,7 @@ export function Oracle() {
             title: live.map(({ a, q }) => `${q.standby ? '⧖ ' : ''}${q.title} (${a.title})`).join('\n') || 'Choose quests to work on in the Crucible', open: open('quests') });
 
         // bottleneck: the living adventure held longest in its phase (the Hopper's queue aside)
-        const held = adventures.filter((a) => SEEKING_PHASES.includes(a.phase) && a.phase !== 'queued' && a.phase_changed_at)
+        const held = adventures.filter((a) => SEEKING_PHASES.includes(a.phase) && a.phase !== 'queued' && a.phase_changed_at && !isDormant(a)) // dormant: waiting is the point
             .map((a) => ({ a, ms: now - Date.parse(/** @type {string} */ (a.phase_changed_at)) })).sort((x, y) => y.ms - x.ms);
         const worst = held[0], days = worst ? worst.ms / DAY : 0;
         out.push({ key: 'bottleneck', glyph: '⧗', level: days >= STUCK_DAYS[1] ? 2 : days >= STUCK_DAYS[0] ? 1 : 0,

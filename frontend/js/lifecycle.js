@@ -63,8 +63,21 @@ export const ADVENTURE_FLAGS = {
     urgent: { label: 'Urgent', glyph: '⚡', color: '#f0643c' },
     favorite: { label: 'Favorite', glyph: '♥', color: '#ff7aa8' },
     maybe: { label: 'Maybe', glyph: '?', color: '#8f8cff' },
-    waiting: { label: 'Waiting', glyph: '⧗', color: '#2fd2c9' },
+    dormant: { label: 'Dormant', glyph: '❄', color: '#8fb4e8' },
 };
+
+/**
+ * Dormant: under way but nothing to do for a long while (an application sent, a reply months
+ * off), so out of the Crucible until its wake day (or until woken by hand). A past wake day
+ * counts as awake even before the server's sweeper clears the flag.
+ * @param {{ flags?: AdventureFlag[] | null, dormant_until?: string | null }} a @param {Date} [now]
+ */
+export function isDormant(a, now = new Date()) {
+    if (!a.flags?.includes('dormant')) return false;
+    if (!a.dormant_until) return true;
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    return a.dormant_until > today;
+}
 
 /** Why an adventure died, in the order offered (backend.db.models.EPITAPH_CAUSES). @type {Record<EpitaphCause, string>} */
 export const EPITAPH_CAUSES = {

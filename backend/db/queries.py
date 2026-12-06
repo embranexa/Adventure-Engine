@@ -202,6 +202,7 @@ def adventure_to_dict(
         "enshrining": enshrining_to_dict(enshrining, moves) if enshrining else None,
         "stats": a.stats,
         "flags": a.flags or [],
+        "dormant_until": a.dormant_until.isoformat() if a.dormant_until else None,
         "objectives": a.objectives or [],
         "preparations": a.preparations or [],
         "adversaries": (a.adversaries or []) if a.type == "battle" else [],

@@ -139,6 +139,8 @@ interface AdventureRecord extends Omit<EventRecord, 'source' | 'api_id' | 'start
     stats: Record<string, unknown>;
     /** Set by hand (js/lifecycle.js ADVENTURE_FLAGS). */
     flags: AdventureFlag[];
+    /** With the dormant flag: the day (YYYY-MM-DD) it wakes; null: until woken by hand. */
+    dormant_until: string | null;
     /** Action roadmap (Anvil), or null before one is drafted. */
     roadmap: Roadmap | null;
     /** Linked entities (the Codex). */
@@ -236,7 +238,7 @@ type AdventureChanges = Partial<{
     cover_url: string | null; start_time: string | null; end_time: string | null; timezone: string | null;
     venue: string | null; address: string | null; city: string | null; lat: number | null; lon: number | null;
     all_day: boolean | null; recurrence: { days: number[]; until: string | null } | null;
-    costs: string | null; rewards: string | null; flags: AdventureFlag[];
+    costs: string | null; rewards: string | null; flags: AdventureFlag[]; dormant_until: string | null;
     objectives: Objective[]; preparations: Preparation[]; adversaries: Adversary[];
 }>;
 
@@ -244,7 +246,9 @@ type AdventureChanges = Partial<{
 interface Roadmap {
     /** notes: optional free text per action (the Anvil's action bar; shown in the Crucible). */
     actions: { id: string; title: string; notes?: string; /** ids of the skills it practices */ skills?: string[];
-        /** Standing by: set by hand when only waiting is left; still blocks what comes after. */ standby?: boolean }[];
+        /** Standing by: set by hand when only waiting is left; still blocks what comes after. */ standby?: boolean;
+        /** 1–5, how much it takes (its vessel's size); absent: 3. */ difficulty?: number;
+        /** A member of this decomposed action (its group: done when all its members are). One level. */ group?: string }[];
     /** [a, b]: a must be done before b. */
     edges: [string, string][];
     /** Ids of completed actions. */
@@ -279,7 +283,7 @@ interface TransferRecord {
 /** siphon: back to their harvesters · purge: to the Sump · keep: stay in the centrifuge */
 type ExcludedFate = 'siphon' | 'purge' | 'keep';
 
-type AdventureFlag = 'important' | 'urgent' | 'favorite' | 'maybe' | 'waiting';
+type AdventureFlag = 'important' | 'urgent' | 'favorite' | 'maybe' | 'dormant';
 
 type Grade = 'specimen' | 'ore';
 type FacetKey = 'grade' | 'source' | 'tag' | 'city' | 'region' | 'metro' | 'flag' | 'collaboration' | 'leader' | 'type' | 'phase' | 'review';

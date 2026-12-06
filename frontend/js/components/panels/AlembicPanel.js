@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { html } from '../../html.js';
 import { useWorkspaceStore } from '../../store.js';
 import {
-    addAction, analyze, orEmpty, promotionTarget, removeAction, renameAction, roadmapColors, setNotes, setSkills, setStandby, toggleDone, toggleLink,
+    DIFFICULTIES, addAction, addMember, analyze, canDecompose, difficultyRange, orEmpty, promotionTarget, removeAction, renameAction, roadmapColors,
+    setDifficulty, setNotes, setSkills, setStandby, toggleDone, toggleLink,
     trace as traceChain,
 } from '../../lib/roadmap.js';
 import { FIRST_VERB, joinTitle, splitTitle } from '../../lib/quests.js';
@@ -11,8 +12,39 @@ import { EntityPicker } from '../EntityPicker.js';
 import { VerbSelect } from '../VerbSelect.js';
 import { PromoteButton } from '../PromoteButton.js';
 import { focusedWindow } from '../../lib/windows.js';
+import { isDormant } from '../../lifecycle.js';
 
 const SKILL = /** @type {EntityType[]} */ (['skill']);
+
+/**
+ * The last layout of an adventure's roadmap (id -> slot), kept between edits and visits so an
+ * edit moves as little as possible (roadmap.js tidy). Tidy starts it afresh.
+ * @param {string} adventureId @returns {Map<string, number> | null}
+ */
+function loadLayout(adventureId) {
+    try {
+        const raw = JSON.parse(localStorage.getItem(`anvil.layout.${adventureId}`) ?? 'null');
+        return raw && typeof raw === 'object' ? new Map(Object.entries(raw).filter(([, v]) => typeof v === 'number')) : null;
+    } catch {
+        return null;
+    }
+}
+
+/** Which groups are shown opened up (view state, per adventure). @param {string | null | undefined} adventureId @returns {Set<string>} */
+function loadOpen(adventureId) {
+    try {
+        const raw = adventureId ? JSON.parse(localStorage.getItem(`anvil.open.${adventureId}`) ?? '[]') : [];
+        return new Set(Array.isArray(raw) ? raw.filter((x) => typeof x === 'string') : []);
+    } catch {
+        return new Set();
+    }
+}
+
+/** @param {Map<string, number>} slots @param {string} adventureId */
+function storeLayout(adventureId, slots) {
+    const round = Object.fromEntries([...slots].map(([id, v]) => [id, Math.round(v * 1000) / 1000]));
+    try { localStorage.setItem(`anvil.layout.${adventureId}`, JSON.stringify(round)); } catch { /* full: the layout just isn't kept */ }
+}
 
 /** @typedef {'ready' | 'target' | 'standby' | 'done'} QuestStatus */
 const STATUS = /** @type {{ key: QuestStatus, label: string, hint: string }[]} */ ([
@@ -29,9 +61,13 @@ const STATUS = /** @type {{ key: QuestStatus, label: string, hint: string }[]} *
  * @param {{ info: import('../../lib/roadmap.js').ActionInfo, linking: boolean, status: QuestStatus, onStatus: (s: QuestStatus) => void, waiting: string[],
  *           trace: 'up' | 'down' | null, upCount: number, downCount: number, onTrace: (way: 'up' | 'down') => void,
  *           onRename: (t: string) => void, onNotes: (t: string) => void, onSkills: (ids: string[]) => void, onLink: () => void,
- *           onAddNext: () => void, onDelete: () => void, autoFocus: boolean }} props
+ *           onAddNext: () => void, onDelete: () => void, autoFocus: boolean,
+ *           onDifficulty: (level: number) => void, levels: [number, number],
+ *           opened: boolean, onToggleOpen: () => void, onDecompose: (() => void) | null, onAddMember: () => void, onCloseGroup: () => void }} props
  */
-function ActionBar({ info, linking, status, onStatus, waiting, trace, upCount, downCount, onTrace, onRename, onNotes, onSkills, onLink, onAddNext, onDelete, autoFocus }) {
+function ActionBar({ info, linking, status, onStatus, waiting, trace, upCount, downCount, onTrace, onRename, onNotes, onSkills, onLink, onAddNext, onDelete, autoFocus, onDifficulty, levels,
+    opened, onToggleOpen, onDecompose, onAddMember, onCloseGroup }) {
+    const isGroup = info.members.length > 0;
     const { verb, subject } = splitTitle(info.title);
     const [draft, setDraft] = useState(subject);
     const [notes, setNotesDraft] = useState(info.notes);
@@ -58,7 +94,7 @@ function ActionBar({ info, linking, status, onStatus, waiting, trace, upCount, d
     };
     return html`
         <div className="alm-bar" onPointerDown=${(/** @type {Event} */ e) => e.stopPropagation()}>
-            <span className=${`alm-bar-id state-${info.state}${info.standby ? ' standby' : ''}`}>${info.id}</span>
+            <span className=${`alm-bar-id state-${info.state}${info.standby ? ' standby' : ''}`}>${info.group ? `${info.group} › ` : ''}${info.id}</span>
             <${VerbSelect} key=${info.id} kind="quest" verb=${verb} onPick=${apply} />
             <input
                 ref=${inputRef}
@@ -74,7 +110,17 @@ function ActionBar({ info, linking, status, onStatus, waiting, trace, upCount, d
                     if (e.key === 'Escape') { setDraft(subject); /** @type {HTMLInputElement} */ (e.target).blur(); }
                 }}
             />
-            ${info.state === 'locked'
+            <span className="alm-diff" role="radiogroup" aria-label="Difficulty">
+                ${DIFFICULTIES.map((d) => html`
+                    <button key=${d.level} role="radio" aria-checked=${info.difficulty === d.level} className=${info.difficulty >= d.level ? 'on' : ''}
+                        disabled=${d.level < levels[0] || d.level > levels[1]}
+                        title=${`Difficulty ${d.level}: ${d.vessel}. ${d.hint}`} onClick=${() => d.level !== info.difficulty && onDifficulty(d.level)}>◆</button>`)}
+                <span className="alm-diff-name">${DIFFICULTIES[info.difficulty - 1]?.vessel}</span>
+            </span>
+            ${isGroup
+                ? html`<span className="alm-bar-locked" title="A broken-down quest is done when all its members are">
+                    ${info.state === 'locked' ? 'Locked · ' : ''}${info.chainsBroken}/${info.chains} broken</span>`
+                : info.state === 'locked'
                 ? html`<span className="alm-bar-locked" title=${`Waiting on: ${waiting.join(', ')}`}>Locked</span>`
                 : html`<select className=${`alm-status ${status}`} value=${status} aria-label="Quest status"
                     title=${STATUS.find((x) => x.key === status)?.hint}
@@ -86,6 +132,12 @@ function ActionBar({ info, linking, status, onStatus, waiting, trace, upCount, d
                 title="Held up by: light every unfinished quest it waits on, all the way back">⇠ Blocked by${upCount ? ` ${upCount}` : ''}</button>
             <button className=${`btn ${trace === 'down' ? 'on' : ''}`} aria-pressed=${trace === 'down'} disabled=${!downCount} onClick=${() => onTrace('down')}
                 title="Holds up: light every unfinished quest waiting on it, all the way forward">Holds up${downCount ? ` ${downCount}` : ''} ⇢</button>
+            ${isGroup && html`
+                <button className=${`btn ${opened ? 'on' : ''}`} onClick=${onToggleOpen} title=${opened ? 'Close it: one vessel again' : 'Open it: its members, on its arena'}>${opened ? '⊖ Close' : '⊕ Open'}</button>
+                <button className="btn" onClick=${onAddMember} title="Add a member: one more easy piece of it">+ Member</button>`}
+            ${info.group && html`<button className="btn" onClick=${onCloseGroup} title=${`Close ${info.group}: one vessel again (Esc)`}>⊖ Close ${info.group}</button>`}
+            ${onDecompose && html`<button className="btn alm-decompose" onClick=${onDecompose}
+                title="Break it down: a boss becomes a group of easier quests, done when they all are">⚔ Decompose</button>`}
             <button className=${`btn ${linking ? 'on' : ''}`} onClick=${onLink}
                 title="Then click another quest to make it come after this one (click a linked one to unlink)">⟶ Link</button>
             <button className="btn" onClick=${onAddNext} title="Add a quest that comes after this one">+ Next</button>
@@ -119,7 +171,24 @@ export function AlembicPanel() {
 
     const adventure = item?.kind === 'adventure' ? item : null;
     const roadmap = orEmpty(adventure?.roadmap);
-    const analysis = useMemo(() => analyze(roadmap), [roadmap]);
+    // groups shown opened up (view state, kept per adventure)
+    const [openSets, setOpenSets] = useState(() => /** @type {Map<string, Set<string>>} */ (new Map()));
+    const open = useMemo(() => (adventure ? openSets.get(adventure.id) ?? loadOpen(adventure.id) : new Set()), [openSets, adventure?.id]);
+    /** @param {Set<string>} next */
+    const setOpen = (next) => {
+        if (!adventure) return;
+        setOpenSets((m) => new Map(m).set(adventure.id, next));
+        localStorage.setItem(`anvil.open.${adventure.id}`, JSON.stringify([...next]));
+    };
+    // Tidy: one layout from scratch (no history), framed afresh
+    const [tidyCount, setTidyCount] = useState(0);
+    const tidied = useRef({ count: 0, refit: false });
+    const analysis = useMemo(() => {
+        const fresh = tidied.current.count !== tidyCount;
+        if (fresh) tidied.current = { count: tidyCount, refit: true };
+        return analyze(roadmap, { previous: fresh || !adventure ? null : loadLayout(adventure.id), open });
+    }, [roadmap, adventure?.id, tidyCount, open]);
+    useEffect(() => { if (adventure && analysis.visible.length) storeLayout(adventure.id, analysis.slots); }, [analysis]);
     const titles = useMemo(() => new Map(roadmap.actions.map((a) => [a.id, a.title])), [roadmap]);
 
     const hostRef = useRef(/** @type {HTMLDivElement | null} */ (null));
@@ -136,7 +205,7 @@ export function AlembicPanel() {
 
     // a new adventure: drop the action selection, reframe the view
     const shownId = useRef(/** @type {string | null} */ (null));
-    const refit = shownId.current !== (adventure?.id ?? null);
+    const refit = shownId.current !== (adventure?.id ?? null) || tidied.current.refit;
     useEffect(() => {
         setSelected(null);
         setLinkFrom(null);
@@ -175,6 +244,7 @@ export function AlembicPanel() {
     handlers.current.activate = (id) => {
         const info = analysis.byId.get(id);
         if (!info) return;
+        if (info.members.length) { toggleOpen(id); return; } // a group isn't completed by hand: it opens and closes
         if (info.state === 'locked') {
             flash(`${info.id} is locked: finish ${info.parents.filter((p) => analysis.byId.get(p)?.state !== 'done').join(', ')} first`);
             return;
@@ -188,7 +258,7 @@ export function AlembicPanel() {
         // ?v= forces one fresh download past a copy cached before the server sent
         // Cache-Control: no-cache (a hard reload doesn't bypass the cache for lazy imports).
         // @ts-ignore -- the query string hides the module's path from the type checker
-        import('../../lib/alembicScene.js?v=12')
+        import('../../lib/alembicScene.js?v=15')
             .then(({ AlembicScene }) => {
                 if (disposed || !hostRef.current) return;
                 sceneRef.current = new AlembicScene(hostRef.current, {
@@ -221,11 +291,14 @@ export function AlembicPanel() {
 
     // the actions' colours follow the adventure's matter (roadmapColors)
     const colors = roadmapColors(adventure?.phase ?? 'decomposing');
+    const dormant = !!adventure && isDormant(adventure);
+    useEffect(() => { sceneRef.current?.setDormant(dormant); }, [dormant, status]);
     useEffect(() => {
         if (!sceneRef.current) return;
         sceneRef.current.setColors(colors.todo, colors.done);
         sceneRef.current.update(analysis, { selectedId: selected, linkFromId: linkFrom, targetIds, traceIds, refit });
         shownId.current = adventure?.id ?? null;
+        tidied.current.refit = false;
     }, [analysis, selected, linkFrom, status, adventure?.id, colors.todo, colors.done, verbs, targetKey, traceKey]);
 
     // finishing the last action makes every still flare
@@ -235,6 +308,19 @@ export function AlembicPanel() {
         if (adventure && prev.id === adventure.id && !prev.complete && analysis.complete) sceneRef.current?.celebrate();
         wasComplete.current = { id: adventure?.id ?? null, complete: analysis.complete };
     }, [analysis.complete, adventure?.id]);
+
+    // Esc closes the selected (or selected member's) open group
+    const closable = selectedInfo ? (selectedInfo.group ?? (open.has(selectedInfo.id) ? selectedInfo.id : null)) : null;
+    useEffect(() => {
+        if (linkFrom || !closable) return;
+        const onKey = (/** @type {KeyboardEvent} */ e) => {
+            const tag = /** @type {HTMLElement | null} */ (e.target)?.tagName;
+            if (e.key === 'Escape' && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') toggleOpen(closable);
+        };
+        const win = focusedWindow();
+        win.addEventListener('keydown', onKey);
+        return () => win.removeEventListener('keydown', onKey);
+    }, [linkFrom, closable, open, selected]);
 
     // Esc leaves link mode
     useEffect(() => {
@@ -246,6 +332,27 @@ export function AlembicPanel() {
     }, [linkFrom]);
 
     useEffect(() => { if (roadmapError) flash(roadmapError); }, [roadmapError]);
+
+    /** Open or close a group; closing it while one of its members is selected selects the group. @param {string} id */
+    const toggleOpen = (id) => {
+        const next = new Set(open);
+        if (next.has(id)) {
+            next.delete(id);
+            if (selected && analysis.byId.get(selected)?.group === id) setSelected(id);
+        } else next.add(id);
+        setOpen(next);
+    };
+
+    /** Break a boss down (or add to a group): a new easy member, the group opened, its title ready to type. @param {string} id */
+    const addTo = (id) => {
+        const { roadmap: next, id: member } = addMember(roadmap, id, joinTitle(FIRST_VERB, 'New quest'));
+        if (!next || !member) return;
+        save(next);
+        if (!open.has(id)) setOpen(new Set([...open, id]));
+        setSelected(member);
+        setLinkFrom(null);
+        setFocusTitle(true);
+    };
 
     /** @param {string | null} parentId */
     const add = (parentId) => {
@@ -303,6 +410,8 @@ export function AlembicPanel() {
                     `}
                     <button className="cls-layer" onClick=${() => add(null)} title="Add a quest that doesn't depend on anything">+ Quest</button>
                     <button className="cls-layer" onClick=${() => showPanel('scripter')} title="Edit the roadmap as text in the Scripter">Script ⟶</button>
+                    ${analysis.total > 1 && html`<button className="cls-layer" onClick=${() => setTidyCount((n) => n + 1)}
+                        title="Lay the roadmap out afresh: fewest crossings, evenly spaced. Edits otherwise keep quests where they are">✧ Tidy</button>`}
                     <button className="cls-layer" onClick=${() => setPipes(pipes === 'square' ? 'spline' : 'square')}
                         title=${`Pipes run ${pipes === 'square' ? 'square' : 'as curves'}: click for ${pipes === 'square' ? 'curves' : 'square'}`}>${pipes === 'square' ? '⌐ Square' : '∿ Spline'}</button>
                     <${BountyControl} key=${adventure.id} adventure=${adventure} />
@@ -321,6 +430,8 @@ export function AlembicPanel() {
 
                 ${linkFrom && html`<div className="alm-notice link">Click the quest that comes after ${linkFrom} · click a linked one to unlink · Esc to cancel</div>`}
                 ${!linkFrom && notice && html`<div className="alm-notice">${notice}</div>`}
+                ${!linkFrom && !notice && dormant && html`<div className="alm-notice dormant">❄ Dormant${adventure.dormant_until
+                    ? ` until ${new Date(`${adventure.dormant_until}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}: out of the Crucible for now</div>`}
 
                 <div className="alm-bottom">
                     ${analysis.complete && target && html`<${PromoteButton} key=${adventure.id} adventureId=${adventure.id} target=${target} />`}
@@ -340,13 +451,25 @@ export function AlembicPanel() {
                             onRename=${(/** @type {string} */ t) => save(renameAction(roadmap, selectedInfo.id, t))}
                             onNotes=${(/** @type {string} */ t) => save(setNotes(roadmap, selectedInfo.id, t))}
                             onSkills=${(/** @type {string[]} */ ids) => save(setSkills(roadmap, selectedInfo.id, ids))}
+                            onDifficulty=${(/** @type {number} */ level) => save(setDifficulty(roadmap, selectedInfo.id, level))}
+                            levels=${difficultyRange(roadmap, selectedInfo.id)}
+                            opened=${open.has(selectedInfo.id)}
+                            onToggleOpen=${() => toggleOpen(selectedInfo.id)}
+                            onDecompose=${canDecompose(roadmap, selectedInfo.id) && !selectedInfo.members.length ? () => addTo(selectedInfo.id) : null}
+                            onAddMember=${() => addTo(selectedInfo.id)}
+                            onCloseGroup=${() => selectedInfo.group && toggleOpen(selectedInfo.group)}
                             onLink=${() => setLinkFrom(linkFrom === selectedInfo.id ? null : selectedInfo.id)}
                             onAddNext=${() => add(selectedInfo.id)}
-                            onDelete=${() => { save(removeAction(roadmap, selectedInfo.id)); setSelected(null); }}
+                            onDelete=${() => {
+                                const n = selectedInfo.members.length;
+                                if (n && !focusedWindow().confirm(`Delete ${selectedInfo.id} and its ${n} ${n === 1 ? 'member' : 'members'}?`)) return;
+                                save(removeAction(roadmap, selectedInfo.id));
+                                setSelected(null);
+                            }}
                         />
                     `}
                     ${!selectedInfo && analysis.total > 0 && html`
-                        <div className="cls-hint alm-hint">Click: select · double-click: complete · left-drag: rotate · right-drag: move · scroll: zoom</div>
+                        <div className="cls-hint alm-hint">Click: select · double-click: complete (a group: open / close) · left-drag: rotate · right-drag: move · scroll: zoom</div>
                     `}
                 </div>
             `}
