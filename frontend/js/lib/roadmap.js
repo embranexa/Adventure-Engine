@@ -7,6 +7,9 @@
 //     A1[Buy tickets] --> A2[Book hotel] --> A3[Pack]
 //     A1 --> A4[Ask Sam]             (a bare id reuses the title given elsewhere)
 //     A5[Something on its own]*4     (*1–*5: difficulty; none means 3)
+//     subgraph A6[Move house]*5      (A6 broken down: its members until `end`; one level only)
+//       A6a[Book van]*2 --> A6b[Pack]
+//     end
 
 import { MAIN_ROUTE, PHASE_STAGES } from '../lifecycle.js';
 
@@ -80,29 +83,102 @@ export function findCycle(ids, edges) {
 }
 
 /**
- * Drop "done" from any action behind an unfinished prerequisite.
+ * Decomposed actions (groups): a member names its parent in `group`; a parent with members is a
+ * group, done exactly when all its members are. One level only.
+ * @param {Roadmap} roadmap
+ * @returns {{ memberOf: Map<string, string>, members: Map<string, string[]> }}
+ */
+export function groupsOf(roadmap) {
+    /** @type {Map<string, string>} */
+    const memberOf = new Map();
+    /** @type {Map<string, string[]>} */
+    const members = new Map();
+    const ids = new Set(roadmap.actions.map((a) => a.id));
+    for (const a of roadmap.actions) {
+        if (!a.group || !ids.has(a.group) || a.group === a.id) continue;
+        memberOf.set(a.id, a.group);
+        if (!members.has(a.group)) members.set(a.group, []);
+        /** @type {string[]} */ (members.get(a.group)).push(a.id);
+    }
+    return { memberOf, members };
+}
+
+/** The lowest difficulty a group can have: 4, and above every member. */
+export const MIN_GROUP_DIFFICULTY = 4;
+
+/**
+ * What's wrong with a roadmap's groups, or null. The rules (backend/services/roadmap.py keeps
+ * the same): a member's group exists and isn't itself a member (one level); a group is
+ * difficulty 4 or 5 and each member is easier than it; a link touching a member stays inside
+ * its group (link the group instead).
+ * @param {Roadmap} roadmap @returns {string | null}
+ */
+export function checkGroups(roadmap) {
+    const byId = new Map(roadmap.actions.map((a) => [a.id, a]));
+    for (const a of roadmap.actions) {
+        if (!a.group) continue;
+        const g = byId.get(a.group);
+        if (a.group === a.id) return `${a.id} can't be inside itself`;
+        if (!g) return `${a.id} is in ${a.group}, which doesn't exist`;
+        if (g.group) return `${g.id} is inside ${g.group}: groups go one level deep`;
+    }
+    const { memberOf, members } = groupsOf(roadmap);
+    for (const [gid, ms] of members) {
+        const g = /** @type {Roadmap['actions'][number]} */ (byId.get(gid));
+        if (difficultyOf(g) < MIN_GROUP_DIFFICULTY) return `${gid} needs difficulty 4 or 5 to be broken down`;
+        for (const m of ms) {
+            if (difficultyOf(/** @type {Roadmap['actions'][number]} */ (byId.get(m))) >= difficultyOf(g)) return `${m} must be easier than ${gid} (below ${difficultyOf(g)})`;
+        }
+    }
+    for (const [a, b] of roadmap.edges) {
+        const ga = memberOf.get(a), gb = memberOf.get(b);
+        if ((ga || gb) && ga !== gb) return `${a} --> ${b}: a link to a member stays inside its group (link ${ga ?? gb} instead)`;
+    }
+    return null;
+}
+
+/**
+ * Keep "done" true to the graph: nothing done behind an unfinished prerequisite (a member's
+ * include its group's), and a group done exactly when every member is.
  * @param {Roadmap} roadmap @returns {Roadmap}
  */
 function cascade(roadmap) {
-    const done = new Set(roadmap.done);
+    const { memberOf, members } = groupsOf(roadmap);
+    /** @type {Map<string, string[]>} */
+    const parents = new Map(roadmap.actions.map((a) => [a.id, []]));
+    for (const [a, b] of roadmap.edges) parents.get(b)?.push(a);
+    const done = new Set(roadmap.done.filter((id) => parents.has(id)));
+    const clear = (/** @type {string} */ id) => (parents.get(id) ?? []).every((p) => done.has(p));
+    const ready = (/** @type {string} */ id) => clear(id) && (!memberOf.has(id) || clear(/** @type {string} */ (memberOf.get(id))));
     let changed = true;
     while (changed) {
         changed = false;
-        for (const [a, b] of roadmap.edges) {
-            if (done.has(b) && !done.has(a)) { done.delete(b); changed = true; }
+        for (const id of [...done]) {
+            const ms = members.get(id);
+            if (!ready(id) || (ms && !ms.every((m) => done.has(m)))) { done.delete(id); changed = true; }
+        }
+        for (const [g, ms] of members) {
+            if (!done.has(g) && ms.every((m) => done.has(m)) && ready(g)) { done.add(g); changed = true; }
         }
     }
-    return done.size === roadmap.done.length ? roadmap : { ...roadmap, done: roadmap.done.filter((id) => done.has(id)) };
+    const out = roadmap.actions.map((a) => a.id).filter((id) => done.has(id));
+    return out.length === roadmap.done.length && out.every((id) => roadmap.done.includes(id)) ? roadmap : { ...roadmap, done: out };
 }
 
 /**
  * @typedef {'done' | 'ready' | 'locked'} ActionState
  * @typedef {{ id: string, title: string, notes: string, skills: string[], parents: string[], children: string[],
- *             state: ActionState, standby: boolean, difficulty: number, layer: number, row: number, slot: number }} ActionInfo
+ *             state: ActionState, standby: boolean, difficulty: number, layer: number, row: number, slot: number,
+ *             group: string | null, members: string[], progress: number, chains?: number, chainsBroken?: number }} ActionInfo
+ *   group: the decomposed action it belongs to; members: its own (a group); progress: its members' done share,
+ *   by difficulty; chains / chainsBroken: a group's chains (one per member) and how many are snapped
+ * @typedef {{ id: string, l0: number, l1: number, lo: number, hi: number }} Arena  an open group's floor: steps and slots it spans
  * @typedef {{ actions: ActionInfo[], byId: Map<string, ActionInfo>, visible: ActionInfo[], links: [string, string][],
- *             layers: string[][], depth: [number, number], routes: Map<string, number[]>, slots: Map<string, number>,
+ *             layers: string[][], depth: [number, number], routes: Map<string, number[]>, slots: Map<string, number>, arenas: Arena[],
  *             total: number, doneCount: number, bottlenecks: ActionInfo[], complete: boolean }} RoadmapAnalysis
- * @typedef {{ previous?: Map<string, number> | null }} AnalyzeOptions
+ *   visible: what the Anvil shows (an open group's members in its place); links: between those (a link to an open
+ *   group fans out to its first members, one from it to its last); total, doneCount: quests, not groups
+ * @typedef {{ previous?: Map<string, number> | null, open?: Set<string> | null }} AnalyzeOptions
  */
 
 const SWEEPS = 16;      // ordering passes (each down then up), keeping the order with fewest crossings
@@ -110,6 +186,7 @@ const NUDGES = 12;      // alignment passes
 const GAP = 1;          // between two quests in a step (in slots)
 const THIN = 0.55;      // where a passing pipe is involved
 const CHAIN_GAP = 1;    // between two separate chains
+const ARENA_PAD = 0.75; // an open group's floor reaches this far past its members (slots)
 
 /**
  * Positions for items in a fixed order that want to sit at `want`, each at least `gaps[i]` after
@@ -124,6 +201,20 @@ function spread(want, gaps) {
     const mix = want.map((_, i) => (fwd[i] + back[i]) / 2);
     for (let i = 1; i < n; i++) mix[i] = Math.max(mix[i], mix[i - 1] + gaps[i]);
     return mix;
+}
+
+/**
+ * Like spread, for a step whose quests mostly hold their old slots: make room by pushing
+ * whichever way disturbs the fewest of them (`kept`: the ones that held a slot before).
+ * @param {number[]} want @param {number[]} gaps @param {boolean[]} kept @returns {number[]}
+ */
+function makeRoom(want, gaps, kept) {
+    const n = want.length;
+    const down = [...want], up = [...want];
+    for (let i = 1; i < n; i++) down[i] = Math.max(want[i], down[i - 1] + gaps[i]);
+    for (let i = n - 2; i >= 0; i--) up[i] = Math.min(want[i], up[i + 1] - gaps[i + 1]);
+    const cost = (/** @type {number[]} */ pos) => pos.reduce((t, p, i) => t + (kept[i] && Math.abs(p - want[i]) > 0.25 ? 1 : 0) + Math.abs(p - want[i]) * 1e-3, 0);
+    return [down, up, spread(want, gaps)].reduce((best, pos) => (cost(pos) < cost(best) ? pos : best));
 }
 
 /**
@@ -144,11 +235,14 @@ function spread(want, gaps) {
  *  6. chains: ones with history keep their places (pushed apart only if they now overlap); new
  *     ones go below. Nothing is re-centred.
  * Anything left in a cycle stays in step 0 (the editors refuse cycles).
+ * An open group's members (`bandOf`) stay together in each step, and nothing else stands in
+ * the band of slots they span: it's their arena.
  * @param {ActionInfo[]} shown @param {[string, string][]} links between shown actions
  * @param {Map<string, number> | null} previous id -> slot, from the last layout
- * @returns {{ layers: string[][], depth: [number, number], routes: Map<string, number[]>, slots: Map<string, number> }}
+ * @param {Map<string, string>} [bandOf] shown member -> its open group
+ * @returns {{ layers: string[][], depth: [number, number], routes: Map<string, number[]>, slots: Map<string, number>, arenas: Arena[] }}
  */
-function tidy(shown, links, previous) {
+function tidy(shown, links, previous, bandOf = new Map()) {
     const byId = new Map(shown.map((a) => [a.id, a]));
     const get = (/** @type {string} */ id) => /** @type {ActionInfo} */ (byId.get(id));
     /** @type {Map<string, string[]>} */
@@ -200,7 +294,7 @@ function tidy(shown, links, previous) {
         /** @type {ActionInfo[]} */ (chains.get(r)).push(a);
     }
 
-    /** @typedef {{ id: string, layer: number, real: boolean, up: string[], down: string[], pos: number, slot: number, seed: number | undefined, from?: string, to?: string }} LayoutNode */
+    /** @typedef {{ id: string, layer: number, real: boolean, up: string[], down: string[], pos: number, slot: number, seed: number | undefined, band?: string, from?: string, to?: string }} LayoutNode */
     /** @type {Map<string, LayoutNode>} */
     const g = new Map();
     const node = (/** @type {string} */ id) => /** @type {LayoutNode} */ (g.get(id));
@@ -214,7 +308,7 @@ function tidy(shown, links, previous) {
         /** @type {string[]} */
         const ids = [];
         for (const a of members) {
-            g.set(a.id, { id: a.id, layer: a.layer, real: true, up: [], down: [], pos: 0, slot: 0, seed: prev.get(a.id) });
+            g.set(a.id, { id: a.id, layer: a.layer, real: true, up: [], down: [], pos: 0, slot: 0, seed: prev.get(a.id), band: bandOf.get(a.id) });
             ids.push(a.id);
         }
         for (const a of members) {
@@ -222,7 +316,8 @@ function tidy(shown, links, previous) {
                 let from = a.id;
                 for (let l = a.layer + 1; l < get(c).layer; l++) {
                     const id = wayId(a.id, c, l);
-                    g.set(id, { id, layer: l, real: false, up: [], down: [], pos: 0, slot: 0, seed: undefined, from: a.id, to: c });
+                    const band = bandOf.get(c) ?? bandOf.get(a.id); // a pipe into or out of an open group runs across its arena
+                    g.set(id, { id, layer: l, real: false, up: [], down: [], pos: 0, slot: 0, seed: undefined, band, from: a.id, to: c });
                     ids.push(id);
                     node(from).down.push(id);
                     node(id).up.push(from);
@@ -290,6 +385,22 @@ function tidy(shown, links, previous) {
             if (n < fewest) { fewest = n; best = order.map((x) => [...x]); }
         }
         order = best;
+        // an open group's members stand together in each step (at their average place)
+        for (const layer of order) {
+            const at = new Map(layer.map((id, i) => [id, i]));
+            /** @type {Map<string, number[]>} */
+            const spots = new Map();
+            for (const id of layer) {
+                const b = node(id).band;
+                if (b) { if (!spots.has(b)) spots.set(b, []); /** @type {number[]} */ (spots.get(b)).push(/** @type {number} */ (at.get(id))); }
+            }
+            if (!spots.size) continue;
+            const key = (/** @type {string} */ id) => {
+                const b = node(id).band, list = b ? spots.get(b) : null;
+                return list ? list.reduce((t, v) => t + v, 0) / list.length : /** @type {number} */ (at.get(id));
+            };
+            layer.sort((a, b) => key(a) - key(b) || (node(a).band ?? '').localeCompare(node(b).band ?? '') || /** @type {number} */ (at.get(a)) - /** @type {number} */ (at.get(b)));
+        }
         index(order);
 
         // 5. place
@@ -305,7 +416,7 @@ function tidy(shown, links, previous) {
             for (let pass = 0; pass < 4; pass++) {
                 for (const layer of order) {
                     const want = layer.map((id) => (keeps(id) ? /** @type {number} */ (prev.get(id)) : neighbourMean(id, ['up', 'down'])));
-                    spread(want, gapsOf(layer)).forEach((s, i) => { node(layer[i]).slot = s; });
+                    makeRoom(want, gapsOf(layer), layer.map(keeps)).forEach((s, i) => { node(layer[i]).slot = s; });
                 }
             }
         } else {
@@ -326,6 +437,33 @@ function tidy(shown, links, previous) {
             const all = ids.map((id) => node(id).slot);
             const mid = (Math.min(...all) + Math.max(...all)) / 2;
             for (const id of ids) node(id).slot -= mid;
+        }
+        // nothing else stands in an open group's band: push the rest of each step it spans out
+        for (const b of new Set(ids.map((id) => node(id).band).filter(Boolean))) {
+            const inBand = ids.filter((id) => node(id).band === b);
+            const lo = Math.min(...inBand.map((id) => node(id).slot)) - ARENA_PAD, hi = Math.max(...inBand.map((id) => node(id).slot)) + ARENA_PAD;
+            const l0 = Math.min(...inBand.map((id) => node(id).layer)), l1 = Math.max(...inBand.map((id) => node(id).layer));
+            for (let l = l0; l <= l1; l++) {
+                const layer = order[l] ?? [];
+                const first = layer.findIndex((id) => node(id).band === b);
+                let last = -1;
+                layer.forEach((id, i) => { if (node(id).band === b) last = i; });
+                const mid = (lo + hi) / 2;
+                const above = first >= 0 ? first - 1 : layer.reduce((at, id, i) => (node(id).slot < mid ? i : at), -1);
+                const below = first >= 0 ? last + 1 : above + 1;
+                let limit = lo - GAP / 2;
+                for (let i = above; i >= 0; i--) {
+                    const n = node(layer[i]);
+                    n.slot = Math.min(n.slot, limit);
+                    if (i) limit = n.slot - gap(layer[i - 1], layer[i]);
+                }
+                limit = hi + GAP / 2;
+                for (let i = below; i < layer.length; i++) {
+                    const n = node(layer[i]);
+                    n.slot = Math.max(n.slot, limit);
+                    if (i + 1 < layer.length) limit = n.slot + gap(layer[i], layer[i + 1]);
+                }
+            }
         }
         for (const layer of order) layer.forEach((id, row) => { if (node(id).real) get(id).row = layer.filter((x, i) => i < row && node(x).real).length; });
         const slots = ids.map((id) => node(id).slot);
@@ -367,20 +505,37 @@ function tidy(shown, links, previous) {
             routes.set(`${a.id}>${c}`, way);
         }
     }
+    /** @type {Map<string, ActionInfo[]>} */
+    const banded = new Map();
+    for (const a of shown) {
+        const b = bandOf.get(a.id);
+        if (b) { if (!banded.has(b)) banded.set(b, []); /** @type {ActionInfo[]} */ (banded.get(b)).push(a); }
+    }
+    /** @type {Arena[]} */
+    const arenas = [...banded].map(([id, ms]) => ({
+        id, l0: Math.min(...ms.map((m) => m.layer)), l1: Math.max(...ms.map((m) => m.layer)),
+        lo: Math.min(...ms.map((m) => m.slot)) - ARENA_PAD, hi: Math.max(...ms.map((m) => m.slot)) + ARENA_PAD,
+    }));
     const real = shown.map((a) => a.slot);
-    return { layers, depth: shown.length ? [Math.min(...real), Math.max(...real)] : [0, 0], routes, slots };
+    return { layers, depth: shown.length ? [Math.min(...real), Math.max(...real)] : [0, 0], routes, slots, arenas };
 }
 
 /**
  * The unfinished quests a quest waits on ('up': all the way back) or holds up ('down': all the
- * way forward), not counting itself.
+ * way forward), not counting itself: along the links as shown (through open groups' members).
  * @param {RoadmapAnalysis} analysis @param {string} id @param {'up' | 'down'} way @returns {string[]}
  */
 export function trace(analysis, id, way) {
+    /** @type {Map<string, string[]>} */
+    const step = new Map();
+    for (const [a, b] of analysis.links) {
+        const [from, to] = way === 'up' ? [b, a] : [a, b];
+        if (!step.has(from)) step.set(from, []);
+        /** @type {string[]} */ (step.get(from)).push(to);
+    }
     const seen = new Set([id]), stack = [id], out = [];
     while (stack.length) {
-        const info = analysis.byId.get(/** @type {string} */ (stack.pop()));
-        for (const next of (way === 'up' ? info?.parents : info?.children) ?? []) {
+        for (const next of step.get(/** @type {string} */ (stack.pop())) ?? []) {
             if (seen.has(next)) continue;
             seen.add(next);
             stack.push(next);
@@ -392,43 +547,85 @@ export function trace(analysis, id, way) {
 
 /**
  * Everything the views need: each action's state and grid position, the bottlenecks
- * (incomplete actions whose prerequisites are all done) and whether it's complete.
+ * (incomplete quests whose prerequisites are all done) and whether it's complete.
  * `previous`: the slots of the last layout (the Anvil keeps them), so an edit moves little.
+ * `open`: the groups shown opened up (their members in their place).
+ * A member waits on its group's prerequisites as well as its own; a group is ready when its
+ * members can start, done when they all are, and is never itself a quest.
  * @param {Roadmap | null | undefined} input @param {AnalyzeOptions} [options] @returns {RoadmapAnalysis}
  */
-export function analyze(input, { previous = null } = {}) {
+export function analyze(input, { previous = null, open = null } = {}) {
     const roadmap = orEmpty(input);
     const done = new Set(roadmap.done);
+    const { memberOf, members } = groupsOf(roadmap);
     /** @type {Map<string, ActionInfo>} */
     const byId = new Map();
     for (const a of roadmap.actions) {
         byId.set(a.id, { id: a.id, title: a.title, notes: a.notes ?? '', skills: a.skills ?? [], parents: [], children: [], state: 'locked', standby: !!a.standby,
-            difficulty: difficultyOf(a), layer: 0, row: 0, slot: 0 });
+            difficulty: difficultyOf(a), layer: 0, row: 0, slot: 0, group: memberOf.get(a.id) ?? null, members: members.get(a.id) ?? [], progress: 0 });
     }
-    /** @type {[string, string][]} */
-    const links = [];
     for (const [a, b] of roadmap.edges) {
         const src = byId.get(a), tgt = byId.get(b);
         if (!src || !tgt) continue;
         src.children.push(b);
         tgt.parents.push(a);
-        links.push([a, b]);
     }
     const actions = [...byId.values()];
+    const clear = (/** @type {ActionInfo} */ info) => info.parents.every((p) => done.has(p));
     for (const info of actions) {
-        info.state = done.has(info.id) ? 'done' : info.parents.every((p) => done.has(p)) ? 'ready' : 'locked';
-        info.standby &&= info.state === 'ready'; // only a ready quest can be standing by
+        const group = info.group ? byId.get(info.group) : null;
+        info.state = done.has(info.id) ? 'done' : clear(info) && (!group || clear(group)) ? 'ready' : 'locked';
+        info.standby &&= info.state === 'ready' && !info.members.length; // only a ready quest can be standing by
+    }
+    for (const info of actions) {
+        if (!info.members.length) continue;
+        const ms = info.members.map((m) => /** @type {ActionInfo} */ (byId.get(m)));
+        const weight = ms.reduce((t, m) => t + m.difficulty, 0);
+        info.progress = weight ? ms.filter((m) => m.state === 'done').reduce((t, m) => t + m.difficulty, 0) / weight : 0;
+        info.chains = ms.length;
+        info.chainsBroken = ms.filter((m) => m.state === 'done').length;
     }
 
-    const visible = actions;
-    const { layers, depth, routes, slots } = tidy(visible, links, previous);
-    const doneCount = actions.filter((a) => a.state === 'done').length;
+    // what the Anvil shows: an open group's members stand in for it
+    const opened = (/** @type {string} */ id) => members.has(id) && !!open?.has(id);
+    const visible = actions.filter((a) => (a.group ? opened(a.group) : !opened(a.id)));
+    const entries = (/** @type {string} */ g) => /** @type {string[]} */ (members.get(g)).filter((m) => !/** @type {ActionInfo} */ (byId.get(m)).parents.length);
+    const exits = (/** @type {string} */ g) => /** @type {string[]} */ (members.get(g)).filter((m) => !/** @type {ActionInfo} */ (byId.get(m)).children.length);
+    /** @type {[string, string][]} */
+    const links = [];
+    const seen = new Set();
+    for (const [a, b] of roadmap.edges) {
+        if (!byId.has(a) || !byId.has(b)) continue;
+        const inside = memberOf.has(a);
+        if (inside && !opened(/** @type {string} */ (memberOf.get(a)))) continue; // inside a closed group
+        for (const x of !inside && opened(a) ? exits(a) : [a]) {
+            for (const y of !inside && opened(b) ? entries(b) : [b]) {
+                const key = `${x}>${y}`;
+                if (!seen.has(key)) { seen.add(key); links.push([x, y]); }
+            }
+        }
+    }
+    /** @type {Map<string, string>} */
+    const bandOf = new Map(visible.filter((a) => a.group).map((a) => [a.id, /** @type {string} */ (a.group)]));
+    // history for what just opened or closed: members start where their group stood, a group where its members did
+    const prev = new Map(previous ?? []);
+    if (previous) {
+        for (const [g, ms] of members) {
+            if (opened(g) && prev.has(g)) ms.forEach((m, i) => { if (!prev.has(m)) prev.set(m, /** @type {number} */ (prev.get(g)) + i * 1e-3); });
+            const known = ms.filter((m) => prev.has(m));
+            if (!opened(g) && !prev.has(g) && known.length) prev.set(g, known.reduce((t, m) => t + /** @type {number} */ (prev.get(m)), 0) / known.length);
+        }
+    }
+
+    const { layers, depth, routes, slots, arenas } = tidy(visible, links, previous ? prev : null, bandOf);
+    const quests = actions.filter((a) => !a.members.length);
+    const doneCount = quests.filter((a) => a.state === 'done').length;
     return {
-        actions, byId, visible, links, layers, depth, routes, slots,
-        total: actions.length,
+        actions, byId, visible, links, layers, depth, routes, slots, arenas,
+        total: quests.length,
         doneCount,
-        bottlenecks: actions.filter((a) => a.state === 'ready'),
-        complete: actions.length > 0 && doneCount === actions.length,
+        bottlenecks: quests.filter((a) => a.state === 'ready'),
+        complete: quests.length > 0 && doneCount === quests.length,
     };
 }
 
@@ -444,28 +641,57 @@ export function nextActionId(roadmap) {
 
 /**
  * Complete a ready action, or undo a done one (which re-locks everything after it).
- * Locked actions are left alone.
+ * Locked actions are left alone, and so are groups (done when their members are).
  * @param {Roadmap} roadmap @param {string} id @returns {Roadmap}
  */
 export function toggleDone(roadmap, id) {
     const info = analyze(roadmap).byId.get(id);
-    if (!info || info.state === 'locked') return roadmap;
+    if (!info || info.state === 'locked' || info.members.length) return roadmap;
     if (info.state === 'done') return cascade({ ...roadmap, done: roadmap.done.filter((d) => d !== id) });
     return cascade({ ...setStandby(roadmap, id, false), done: [...roadmap.done, id] }); // done: no longer standing by
 }
 
 /**
- * Add an action, after `parentId` when given.
+ * Add an action, after `parentId` when given. After a member, it joins the same group (as
+ * easy as can be: difficulty 1).
  * @param {Roadmap} roadmap @param {string} title @param {string | null} [parentId]
  * @returns {{ roadmap: Roadmap, id: string }}
  */
 export function addAction(roadmap, title, parentId = null) {
     const id = nextActionId(roadmap);
-    const next = {
+    const group = parentId ? roadmap.actions.find((a) => a.id === parentId)?.group : undefined;
+    const next = cascade({
         ...roadmap,
-        actions: [...roadmap.actions, { id, title: cleanTitle(title) || id }],
+        actions: [...roadmap.actions, { id, title: cleanTitle(title) || id, ...(group ? { group, difficulty: 1 } : {}) }],
         edges: parentId ? [...roadmap.edges, /** @type {[string, string]} */ ([parentId, id])] : roadmap.edges,
-    };
+    });
+    return { roadmap: next, id };
+}
+
+/**
+ * Whether an action can be broken down: difficulty 4 or 5, not done, not itself a member.
+ * @param {Roadmap} roadmap @param {string} id
+ */
+export function canDecompose(roadmap, id) {
+    const a = roadmap.actions.find((x) => x.id === id);
+    return !!a && !a.group && difficultyOf(a) >= MIN_GROUP_DIFFICULTY && !roadmap.done.includes(id);
+}
+
+/**
+ * Add a member to a group, or break an action down by giving it its first (difficulty 1, no
+ * links: it starts as soon as the group can). Breaking down ends standing by.
+ * @param {Roadmap} roadmap @param {string} groupId @param {string} title
+ * @returns {{ roadmap: Roadmap, id: string } | { roadmap: null, id: null }}
+ */
+export function addMember(roadmap, groupId, title) {
+    const g = roadmap.actions.find((a) => a.id === groupId);
+    const isGroup = roadmap.actions.some((a) => a.group === groupId);
+    if (!g || g.group || (!isGroup && !canDecompose(roadmap, groupId))) return { roadmap: null, id: null };
+    const id = nextActionId(roadmap);
+    const next = cascade({
+        ...setStandby(roadmap, groupId, false),
+        actions: [...setStandby(roadmap, groupId, false).actions, { id, title: cleanTitle(title) || id, group: groupId, difficulty: 1 }],
+    });
     return { roadmap: next, id };
 }
 
@@ -490,10 +716,12 @@ export function setNotes(roadmap, id, notes) {
 
 /**
  * Stand by (or stop): you've done your part and only waiting is left (an order placed, a reply
- * due). Set by hand; the quest still blocks the ones after it until it's completed.
+ * due). Set by hand; the quest still blocks the ones after it until it's completed. A group
+ * can't: its members stand by.
  * @param {Roadmap} roadmap @param {string} id @param {boolean} on @returns {Roadmap}
  */
 export function setStandby(roadmap, id, on) {
+    if (on && roadmap.actions.some((a) => a.group === id)) return roadmap;
     return {
         ...roadmap,
         actions: roadmap.actions.map((a) => {
@@ -504,14 +732,32 @@ export function setStandby(roadmap, id, on) {
     };
 }
 
-/** Set an action's difficulty (1–5; 3, the default, isn't stored). @param {Roadmap} roadmap @param {string} id @param {number} level @returns {Roadmap} */
+/**
+ * The difficulties an action may take: a group stays 4–5 and above its members; a member
+ * stays below its group.
+ * @param {Roadmap} roadmap @param {string} id @returns {[number, number]}
+ */
+export function difficultyRange(roadmap, id) {
+    const a = roadmap.actions.find((x) => x.id === id);
+    if (!a) return [1, 5];
+    if (a.group) {
+        const g = roadmap.actions.find((x) => x.id === a.group);
+        return [1, g ? difficultyOf(g) - 1 : 5];
+    }
+    const ms = roadmap.actions.filter((x) => x.group === id);
+    return ms.length ? [Math.max(MIN_GROUP_DIFFICULTY, ...ms.map((m) => difficultyOf(m) + 1)), 5] : [1, 5];
+}
+
+/** Set an action's difficulty (1–5; 3, the default, isn't stored), within difficultyRange. @param {Roadmap} roadmap @param {string} id @param {number} level @returns {Roadmap} */
 export function setDifficulty(roadmap, id, level) {
+    const [lo, hi] = difficultyRange(roadmap, id);
+    if (!Number.isInteger(level) || level < lo || level > hi) return roadmap;
     return {
         ...roadmap,
         actions: roadmap.actions.map((a) => {
             if (a.id !== id) return a;
             const { difficulty: _old, ...rest } = a;
-            return level === DEFAULT_DIFFICULTY || !Number.isInteger(level) || level < 1 || level > 5 ? rest : { ...rest, difficulty: level };
+            return level === DEFAULT_DIFFICULTY ? rest : { ...rest, difficulty: level };
         }),
     };
 }
@@ -528,25 +774,35 @@ export function setSkills(roadmap, id, skills) {
     };
 }
 
-/** Remove an action and its links. @param {Roadmap} roadmap @param {string} id @returns {Roadmap} */
+/**
+ * Remove an action and its links; a group goes with its members. The last member gone, its
+ * group is a plain quest again.
+ * @param {Roadmap} roadmap @param {string} id @returns {Roadmap}
+ */
 export function removeAction(roadmap, id) {
+    const gone = new Set([id, ...roadmap.actions.filter((a) => a.group === id).map((a) => a.id)]);
     return cascade({
-        actions: roadmap.actions.filter((a) => a.id !== id),
-        edges: roadmap.edges.filter(([a, b]) => a !== id && b !== id),
-        done: roadmap.done.filter((d) => d !== id),
+        actions: roadmap.actions.filter((a) => !gone.has(a.id)),
+        edges: roadmap.edges.filter(([a, b]) => !gone.has(a) && !gone.has(b)),
+        done: roadmap.done.filter((d) => !gone.has(d)),
     });
 }
 
 /**
  * Link `from` --> `to`, or unlink if they're already linked. Refuses a link that
- * would make a cycle.
+ * would make a cycle. A member linked to anything outside its group links its group instead.
  * @param {Roadmap} roadmap @param {string} from @param {string} to
  * @returns {{ roadmap: Roadmap, error: string | null }}
  */
 export function toggleLink(roadmap, from, to) {
-    if (from === to) return { roadmap, error: null };
+    const { memberOf } = groupsOf(roadmap);
+    if (memberOf.get(from) !== memberOf.get(to)) {
+        from = memberOf.get(from) ?? from;
+        to = memberOf.get(to) ?? to;
+    }
+    if (from === to) return { roadmap, error: memberOf.size ? 'A member already belongs to its group: no link needed' : null };
     const has = roadmap.edges.some(([a, b]) => a === from && b === to);
-    if (has) return { roadmap: { ...roadmap, edges: roadmap.edges.filter(([a, b]) => !(a === from && b === to)) }, error: null };
+    if (has) return { roadmap: cascade({ ...roadmap, edges: roadmap.edges.filter(([a, b]) => !(a === from && b === to)) }), error: null };
     /** @type {[string, string][]} */
     const edges = [...roadmap.edges, [from, to]];
     const cycle = findCycle(roadmap.actions.map((a) => a.id), edges);
@@ -557,11 +813,13 @@ export function toggleLink(roadmap, from, to) {
 // --- script ---
 
 /**
- * The roadmap as script text: each link on its own line, titles on first mention.
+ * The roadmap as script text: each link on its own line, titles on first mention, each group's
+ * members in a subgraph block after the rest.
  * @param {Roadmap | null | undefined} input
  */
 export function toScript(input) {
     const roadmap = orEmpty(input);
+    const { memberOf, members } = groupsOf(roadmap);
     const titles = new Map(roadmap.actions.map((a) => [a.id, a.title]));
     const levels = new Map(roadmap.actions.map((a) => [a.id, difficultyOf(a)]));
     const named = new Set();
@@ -571,13 +829,20 @@ export function toScript(input) {
         const level = levels.get(id) ?? DEFAULT_DIFFICULTY;
         return `${id}[${titles.get(id) ?? id}]${level === DEFAULT_DIFFICULTY ? '' : `*${level}`}`;
     };
+    /** @param {string} id @param {string} pad @param {string[]} lines */
+    const statements = (id, pad, lines) => {
+        const out = roadmap.edges.filter(([a]) => a === id);
+        const linked = out.length || roadmap.edges.some(([, b]) => b === id);
+        if (!linked && !(members.has(id) && !pad)) lines.push(pad + token(id)); // a lone group is named by its block
+        for (const [a, b] of out) lines.push(`${pad}${token(a)} --> ${token(b)}`);
+    };
     /** @type {string[]} */
     const lines = [];
-    for (const action of roadmap.actions) {
-        const out = roadmap.edges.filter(([a]) => a === action.id);
-        const linked = out.length || roadmap.edges.some(([, b]) => b === action.id);
-        if (!linked) lines.push(token(action.id));
-        for (const [a, b] of out) lines.push(`${token(a)} --> ${token(b)}`);
+    for (const action of roadmap.actions) if (!memberOf.has(action.id)) statements(action.id, '', lines);
+    for (const [g, ms] of members) {
+        lines.push(`subgraph ${token(g)}`);
+        for (const m of ms) statements(m, '  ', lines);
+        lines.push('end');
     }
     return lines.join('\n');
 }
@@ -592,27 +857,52 @@ export function parseScript(text, previous = null) {
     const titles = new Map();
     /** @type {Map<string, number>} */
     const levels = new Map();
+    /** @type {Map<string, string>} */
+    const groupOf = new Map();
     /** @type {[string, string][]} */
     const edges = [];
+    /** @type {string | null} */
+    let block = null;
     const lines = text.split('\n');
+    /** @param {string} part @param {number} n @returns {string | { error: string }} */
+    const read = (part, n) => {
+        const m = part.match(TOKEN_RE);
+        if (!m) return { error: `Line ${n + 1}: "${part.slice(0, 40)}" — write an id, optionally with a [title] and a *difficulty (1–5), e.g. A1[Buy tickets]*2` };
+        const [, id, title, level] = m;
+        if (level !== undefined) {
+            if (levels.has(id) && levels.get(id) !== Number(level)) return { error: `Line ${n + 1}: ${id} is given two difficulties` };
+            levels.set(id, Number(level));
+        }
+        if (title !== undefined && cleanTitle(title)) titles.set(id, cleanTitle(title));
+        else if (!titles.has(id)) titles.set(id, '');
+        return id;
+    };
     for (let n = 0; n < lines.length; n++) {
         const line = lines[n].trim();
         if (!line || line.startsWith('#') || line.startsWith('//')) continue;
-        const parts = line.split('-->').map((p) => p.trim());
+        if (/^subgraph\s/.test(line)) {
+            if (block) return { roadmap: null, error: `Line ${n + 1}: ${block} is still open (end it first): groups go one level deep` };
+            const id = read(line.replace(/^subgraph\s+/, '').trim(), n);
+            if (typeof id !== 'string') return { roadmap: null, error: id.error };
+            if (groupOf.has(id)) return { roadmap: null, error: `Line ${n + 1}: ${id} is a member of ${groupOf.get(id)}: groups go one level deep` };
+            block = id;
+            continue;
+        }
+        if (line === 'end') {
+            if (!block) return { roadmap: null, error: `Line ${n + 1}: end without a subgraph` };
+            block = null;
+            continue;
+        }
         /** @type {string[]} */
         const ids = [];
-        for (const part of parts) {
-            const m = part.match(TOKEN_RE);
-            if (!m) {
-                return { roadmap: null, error: `Line ${n + 1}: "${part.slice(0, 40)}" — write an id, optionally with a [title] and a *difficulty (1–5), e.g. A1[Buy tickets]*2` };
+        for (const part of line.split('-->').map((p) => p.trim())) {
+            const id = read(part, n);
+            if (typeof id !== 'string') return { roadmap: null, error: id.error };
+            if (block) {
+                if (id === block) return { roadmap: null, error: `Line ${n + 1}: ${id} can't be inside itself` };
+                if (groupOf.has(id) && groupOf.get(id) !== block) return { roadmap: null, error: `Line ${n + 1}: ${id} is already in ${groupOf.get(id)}` };
+                groupOf.set(id, block);
             }
-            const [, id, title, level] = m;
-            if (level !== undefined) {
-                if (levels.has(id) && levels.get(id) !== Number(level)) return { roadmap: null, error: `Line ${n + 1}: ${id} is given two difficulties` };
-                levels.set(id, Number(level));
-            }
-            if (title !== undefined && cleanTitle(title)) titles.set(id, cleanTitle(title));
-            else if (!titles.has(id)) titles.set(id, '');
             ids.push(id);
         }
         for (let i = 0; i < ids.length - 1; i++) {
@@ -620,21 +910,27 @@ export function parseScript(text, previous = null) {
             if (!edges.some(([a, b]) => a === ids[i] && b === ids[i + 1])) edges.push([ids[i], ids[i + 1]]);
         }
     }
+    if (block) return { roadmap: null, error: `subgraph ${block} needs an end` };
     // keep the previous order (so stills don't jump around); new actions go last
     const order = new Map((previous?.actions ?? []).map((a, i) => [a.id, i]));
     const before = new Map((previous?.actions ?? []).map((a) => [a.id, a])); // notes and skills aren't in the script: kept by id
     const actions = [...titles]
         .map(([id, title]) => {
-            const { difficulty: _old, ...kept } = before.get(id) ?? { id };
+            const { difficulty: _old, group: _was, ...kept } = before.get(id) ?? { id };
             const level = levels.get(id) ?? DEFAULT_DIFFICULTY;
-            return { ...kept, id, title: title || id, ...(level === DEFAULT_DIFFICULTY ? {} : { difficulty: level }) };
+            const group = groupOf.get(id);
+            return { ...kept, id, title: title || id, ...(level === DEFAULT_DIFFICULTY ? {} : { difficulty: level }), ...(group ? { group } : {}) };
         })
         .sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity));
     if (actions.length > 200) return { roadmap: null, error: 'At most 200 quests' };
     const cycle = findCycle(actions.map((a) => a.id), edges);
     if (cycle) return { roadmap: null, error: `Cycle: ${cycle.join(' --> ')}` };
     const keep = new Set(previous?.done ?? []);
-    return { roadmap: cascade({ actions, edges, done: actions.map((a) => a.id).filter((id) => keep.has(id)) }), error: null };
+    const roadmap = { actions, edges, done: actions.map((a) => a.id).filter((id) => keep.has(id)) };
+    const wrong = checkGroups(roadmap);
+    if (wrong) return { roadmap: null, error: wrong };
+    for (const a of actions) if (actions.some((x) => x.group === a.id)) delete /** @type {{ standby?: boolean }} */ (a).standby; // a group never stands by (its members do)
+    return { roadmap: cascade(roadmap), error: null };
 }
 
 /** @param {string} id */

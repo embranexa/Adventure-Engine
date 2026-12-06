@@ -23,6 +23,8 @@
  *   go taut. Defeat (done): the chains shatter, a shockwave crosses the floor, its neighbours
  *   rock, and it stays gilded (gold cap; a crown on an Aludel) as a trophy.
  *   dormant (setDormant): circles stop, nothing rises, the glass frosts.
+ *   groups (a decomposed boss): closed, it fills with its members' progress, one chain per
+ *   member; opened, its members stand on an elliptical magic circle (the arena) with its title.
  *
  *   Pipes run square (out of a still, along its step, a jog across between steps, on into the
  *   next) or as splines (an S-curve between steps, level where it meets a still): setPipeStyle.
@@ -194,6 +196,8 @@ export class AlembicScene {
 
         /** id -> node record (see _addNode) */
         this.nodes = new Map();
+        /** open group id -> arena record (see _syncArenas) */
+        this.arenas = new Map();
         this.edges = [];
         this.sparks = [];
         this.selectedId = null;
@@ -632,6 +636,65 @@ export class AlembicScene {
         return beat;
     }
 
+    /** Open groups' arenas: an elliptical magic circle under the members, titled. */
+    _syncArenas(analysis) {
+        const want = new Map((analysis.arenas ?? []).map((a) => [a.id, a]));
+        for (const [id, ar] of this.arenas) {
+            if (want.has(id)) continue;
+            this.fxGroup.remove(ar.group);
+            for (const m of ar.meshes) { m.material.map.dispose(); m.material.dispose(); }
+            ar.label.remove();
+            this.arenas.delete(id);
+        }
+        for (const [id, a] of want) {
+            const info = analysis.byId.get(id);
+            let ar = this.arenas.get(id);
+            if (!ar) {
+                const group = new THREE.Group();
+                const meshes = this._circleTextures(info?.difficulty === 5 ? 5 : 4).slice(0, 2).map((tex, i) => {
+                    const map = tex.clone();
+                    map.center.set(0.5, 0.5);
+                    map.needsUpdate = true;
+                    const m = new THREE.Mesh(this.shared.plane, new THREE.MeshBasicMaterial({ map, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+                    m.position.y = 0.12 + i * 0.04;
+                    group.add(m);
+                    return m;
+                });
+                const label = el('div', 'alm-arena');
+                label.addEventListener('click', (e) => { e.stopPropagation(); this.onSelect(id); });
+                label.addEventListener('dblclick', (e) => { e.stopPropagation(); this.onActivate(id); });
+                this.labels.appendChild(label);
+                this.fxGroup.add(group);
+                ar = { group, meshes, label, on: 0, spin: 0, centre: null, size: null };
+                this.arenas.set(id, ar);
+            }
+            const centre = new THREE.Vector3(((a.l0 + a.l1) / 2) * LAYER_X, 0, ((a.lo + a.hi) / 2) * ROW_Z);
+            const size = new THREE.Vector3(((a.l1 - a.l0) / 2 + 0.55) * LAYER_X, 1, ((a.hi - a.lo) / 2) * ROW_Z);
+            if (!ar.centre) { ar.group.position.copy(centre); ar.group.scale.copy(size).multiplyScalar(0.2); }
+            ar.centre = centre;
+            ar.size = size;
+            ar.done = info?.state === 'done';
+            ar.tint = (this._todo ?? new THREE.Color(ALLOY)).clone().lerp(new THREE.Color(CRIMSON), info?.difficulty === 5 ? 0.6 : 0.15).getHex();
+            ar.label.textContent = `${id} · ${info?.title ?? ''} · ${info?.chainsBroken ?? 0}/${info?.chains ?? 0}`;
+            ar.label.title = 'Click: select the group · double-click: close it';
+            ar.label.classList.toggle('selected', id === this.selectedId);
+        }
+    }
+
+    _frameArenas(dt, k) {
+        for (const ar of this.arenas.values()) {
+            ar.group.position.lerp(ar.centre, k);
+            ar.group.scale.lerp(ar.size, k);
+            ar.on += (1 - ar.on) * k * 0.5;
+            if (!this.dormant) ar.spin += dt;
+            ar.meshes.forEach((m, i) => {
+                m.material.map.rotation = ar.spin * (i ? -0.05 : 0.03);
+                m.material.opacity = ar.on * (i ? 0.3 : 0.55);
+                m.material.color.setHex(ar.done ? GOLD : ar.tint);
+            });
+        }
+    }
+
     _glow(color, scale, opacity) {
         const s = new THREE.Sprite(new THREE.SpriteMaterial({
             map: this.shared.glow, color: new THREE.Color(color), transparent: true, opacity,
@@ -698,7 +761,9 @@ export class AlembicScene {
             node.labelId.textContent = verb ? `${info.id} · ${verb}` : info.id;
             node.labelTitle.textContent = subject || verb;
             node.label.classList.toggle('noverb', !verb);
-            node.labelPips.textContent = '◆'.repeat(info.difficulty);
+            node.labelPips.textContent = '◆'.repeat(info.difficulty) + (info.members?.length ? `  ${info.chainsBroken}/${info.chains}` : '');
+            node.fillWant = info.members?.length ? (info.state === 'done' ? 1 : info.state === 'locked' ? 0.05 : 0.08 + 0.84 * info.progress) : null;
+            node.label.classList.toggle('group', !!info.members?.length);
             node.label.dataset.tier = String(info.difficulty);
             node.label.title = `${info.id} · ${info.title}`;
             if (node.boss) {
@@ -718,6 +783,7 @@ export class AlembicScene {
         }
 
         this._rebuildEdges(analysis);
+        this._syncArenas(analysis);
 
         // floor follows the roadmap's size, under its middle
         const span = Math.max(L * LAYER_X, (analysis.depth[1] - analysis.depth[0] + 1) * ROW_Z);
@@ -1112,7 +1178,7 @@ export class AlembicScene {
             node.group.scale.setScalar(s);
 
             // liquid rises/falls, slower the more the vessel holds
-            node.fill += (look.fill - node.fill) * (1 - Math.exp((-dt * 3) / Math.sqrt(node.t.T.vol)));
+            node.fill += ((node.fillWant ?? look.fill) - node.fill) * (1 - Math.exp((-dt * 3) / Math.sqrt(node.t.T.vol)));
             const level = this._level(node);
             node.clip.constant = level * node.group.scale.y; // world height (the group stands on the floor)
             const r = this._radiusAt(node.t.inner, level - node.t.baseH);
@@ -1173,6 +1239,8 @@ export class AlembicScene {
             const traced = this.focus && !node.dimmed && !selected;
             node.halo.material.opacity = linking ? 0.35 + 0.25 * Math.sin(this.time * 6) : selected ? 0.32 : hover ? 0.12 : traced ? 0.16 : 0;
         }
+
+        this._frameArenas(dt, k);
 
         // pipes follow their stills (through their waypoints); lit ones carry a packet of armature
         this.shared.pipeTraced.emissiveIntensity = 0.7 + 0.35 * Math.sin(this.time * 3.5);
@@ -1273,6 +1341,13 @@ export class AlembicScene {
             shown.push({ node, x, y, z: this._v.z });
         }
         this._declutter(shown);
+        for (const ar of this.arenas.values()) { // an arena's title on its near edge
+            this._v.set(ar.group.position.x, 1, ar.group.position.z + ar.group.scale.z * 0.97);
+            this._v.project(this.camera);
+            const off = this._v.z > 1 || Math.abs(this._v.x) > 1.2 || Math.abs(this._v.y) > 1.2;
+            ar.label.style.display = off ? 'none' : '';
+            if (!off) ar.label.style.transform = `translate(${((this._v.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((-this._v.y * 0.5 + 0.5) * h).toFixed(1)}px) translate(-50%, 4px)`;
+        }
     }
 
     /**
@@ -1331,6 +1406,7 @@ export class AlembicScene {
         }
         this._slits?.dispose();
         for (const list of this._circles?.values() ?? []) for (const t of list) t.dispose();
+        for (const ar of this.arenas.values()) for (const m of ar.meshes) m.material.map.dispose();
         for (const g of this.shared.crown ?? []) g.dispose?.();
         this.renderer.dispose();
         this.container.remove();

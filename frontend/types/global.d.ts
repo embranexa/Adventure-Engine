@@ -245,7 +245,8 @@ interface Roadmap {
     /** notes: optional free text per action (the Anvil's action bar; shown in the Crucible). */
     actions: { id: string; title: string; notes?: string; /** ids of the skills it practices */ skills?: string[];
         /** Standing by: set by hand when only waiting is left; still blocks what comes after. */ standby?: boolean;
-        /** 1–5, how much it takes (its vessel's size); absent: 3. */ difficulty?: number }[];
+        /** 1–5, how much it takes (its vessel's size); absent: 3. */ difficulty?: number;
+        /** A member of this decomposed action (its group: done when all its members are). One level. */ group?: string }[];
     /** [a, b]: a must be done before b. */
     edges: [string, string][];
     /** Ids of completed actions. */

@@ -4,7 +4,7 @@ import { useWorkspaceStore } from '../../store.js';
 import { allVerbs, splitTitle } from '../../lib/quests.js';
 import { analyze, orEmpty, parseScript, toScript } from '../../lib/roadmap.js';
 
-const SCRIPT_HELP = 'A1[Acquire tickets] --> A2[Resolve lodging]   ·   A1 --> A3   ·   # comment';
+const SCRIPT_HELP = 'A1[Acquire tickets] --> A2[Resolve lodging]*2   ·   A1 --> A3   ·   *1–*5 difficulty   ·   subgraph A4[Boss]*5 … end: broken down   ·   # comment';
 
 /**
  * The Scripter: the selected adventure's roadmap as script text (the Anvil draws it).

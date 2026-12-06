@@ -9,7 +9,7 @@ Branch `anvil-bosses`, one commit per phase. Decisions from the 2026-12-05 sessi
 | 1 | Stable layout + Tidy button | done |
 | 2 | Difficulty 1–5 + vessel tiers | done |
 | 3 | Boss effects (tiers 4–5) | done |
-| 4 | Decompose (one level of groups) | — |
+| 4 | Decompose (one level of groups) | done |
 | 5 | Dormant adventures | — |
 
 ## 1. Stable layout

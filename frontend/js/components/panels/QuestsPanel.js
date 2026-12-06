@@ -100,7 +100,7 @@ export function QuestsPanel() {
         const kept = pins.filter((p) => {
             const road = adventures.find((a) => a.id === p.adventure)?.roadmap;
             const action = road?.actions.find((x) => x.id === p.action);
-            return action && !action.standby && !road.done.includes(p.action);
+            return action && !action.standby && !road.done.includes(p.action) && !road?.actions.some((x) => x.group === p.action); // a group isn't a quest: its members are
         });
         if (kept.length !== pins.length) setPins(kept);
     }, [adventures, pins]);
