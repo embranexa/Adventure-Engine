@@ -6,7 +6,7 @@
 //     # comment                      (also //)
 //     A1[Buy tickets] --> A2[Book hotel] --> A3[Pack]
 //     A1 --> A4[Ask Sam]             (a bare id reuses the title given elsewhere)
-//     A5[Something on its own]
+//     A5[Something on its own]*4     (*1–*5: difficulty; none means 3)
 
 import { MAIN_ROUTE, PHASE_STAGES } from '../lifecycle.js';
 
@@ -14,8 +14,24 @@ import { MAIN_ROUTE, PHASE_STAGES } from '../lifecycle.js';
 export const EMPTY_ROADMAP = { actions: [], edges: [], done: [] };
 
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
-const TOKEN_RE = /^([A-Za-z0-9_-]{1,40})(?:\[([^\]]*)\])?$/;
+const TOKEN_RE = /^([A-Za-z0-9_-]{1,40})(?:\[([^\]]*)\])?(?:\*([1-5]))?$/;
 export const MAX_TITLE = 200;
+
+/**
+ * Difficulty 1–5: how much it takes, shown as the size and kind of its vessel. Unrated is 3,
+ * the still every quest was before difficulty existed.
+ */
+export const DEFAULT_DIFFICULTY = 3;
+export const DIFFICULTIES = /** @type {const} */ ([
+    { level: 1, vessel: 'Vial', hint: 'Trivial: a few minutes' },
+    { level: 2, vessel: 'Flask', hint: 'Easy' },
+    { level: 3, vessel: 'Still', hint: 'Moderate' },
+    { level: 4, vessel: 'Retort-vat', hint: 'Hard: a real effort' },
+    { level: 5, vessel: 'Aludel', hint: 'A boss: daunting, worth breaking down' },
+]);
+/** @param {{ difficulty?: number }} action @returns {number} */
+export const difficultyOf = (action) => (Number.isInteger(action.difficulty) && /** @type {number} */ (action.difficulty) >= 1 && /** @type {number} */ (action.difficulty) <= 5
+    ? /** @type {number} */ (action.difficulty) : DEFAULT_DIFFICULTY);
 
 /** Titles can't hold square brackets (they delimit titles in the script). @param {string} title */
 export function cleanTitle(title) {
@@ -82,7 +98,7 @@ function cascade(roadmap) {
 /**
  * @typedef {'done' | 'ready' | 'locked'} ActionState
  * @typedef {{ id: string, title: string, notes: string, skills: string[], parents: string[], children: string[],
- *             state: ActionState, standby: boolean, layer: number, row: number, slot: number }} ActionInfo
+ *             state: ActionState, standby: boolean, difficulty: number, layer: number, row: number, slot: number }} ActionInfo
  * @typedef {{ actions: ActionInfo[], byId: Map<string, ActionInfo>, visible: ActionInfo[], links: [string, string][],
  *             layers: string[][], depth: [number, number], routes: Map<string, number[]>, slots: Map<string, number>,
  *             total: number, doneCount: number, bottlenecks: ActionInfo[], complete: boolean }} RoadmapAnalysis
@@ -386,7 +402,8 @@ export function analyze(input, { previous = null } = {}) {
     /** @type {Map<string, ActionInfo>} */
     const byId = new Map();
     for (const a of roadmap.actions) {
-        byId.set(a.id, { id: a.id, title: a.title, notes: a.notes ?? '', skills: a.skills ?? [], parents: [], children: [], state: 'locked', standby: !!a.standby, layer: 0, row: 0, slot: 0 });
+        byId.set(a.id, { id: a.id, title: a.title, notes: a.notes ?? '', skills: a.skills ?? [], parents: [], children: [], state: 'locked', standby: !!a.standby,
+            difficulty: difficultyOf(a), layer: 0, row: 0, slot: 0 });
     }
     /** @type {[string, string][]} */
     const links = [];
@@ -487,6 +504,18 @@ export function setStandby(roadmap, id, on) {
     };
 }
 
+/** Set an action's difficulty (1–5; 3, the default, isn't stored). @param {Roadmap} roadmap @param {string} id @param {number} level @returns {Roadmap} */
+export function setDifficulty(roadmap, id, level) {
+    return {
+        ...roadmap,
+        actions: roadmap.actions.map((a) => {
+            if (a.id !== id) return a;
+            const { difficulty: _old, ...rest } = a;
+            return level === DEFAULT_DIFFICULTY || !Number.isInteger(level) || level < 1 || level > 5 ? rest : { ...rest, difficulty: level };
+        }),
+    };
+}
+
 /** Set the skills an action practices. @param {Roadmap} roadmap @param {string} id @param {string[]} skills @returns {Roadmap} */
 export function setSkills(roadmap, id, skills) {
     return {
@@ -534,11 +563,13 @@ export function toggleLink(roadmap, from, to) {
 export function toScript(input) {
     const roadmap = orEmpty(input);
     const titles = new Map(roadmap.actions.map((a) => [a.id, a.title]));
+    const levels = new Map(roadmap.actions.map((a) => [a.id, difficultyOf(a)]));
     const named = new Set();
     const token = (/** @type {string} */ id) => {
         if (named.has(id)) return id;
         named.add(id);
-        return `${id}[${titles.get(id) ?? id}]`;
+        const level = levels.get(id) ?? DEFAULT_DIFFICULTY;
+        return `${id}[${titles.get(id) ?? id}]${level === DEFAULT_DIFFICULTY ? '' : `*${level}`}`;
     };
     /** @type {string[]} */
     const lines = [];
@@ -559,6 +590,8 @@ export function toScript(input) {
 export function parseScript(text, previous = null) {
     /** @type {Map<string, string>} */
     const titles = new Map();
+    /** @type {Map<string, number>} */
+    const levels = new Map();
     /** @type {[string, string][]} */
     const edges = [];
     const lines = text.split('\n');
@@ -571,9 +604,13 @@ export function parseScript(text, previous = null) {
         for (const part of parts) {
             const m = part.match(TOKEN_RE);
             if (!m) {
-                return { roadmap: null, error: `Line ${n + 1}: "${part.slice(0, 40)}" — write an id, optionally with a [title], e.g. A1[Buy tickets]` };
+                return { roadmap: null, error: `Line ${n + 1}: "${part.slice(0, 40)}" — write an id, optionally with a [title] and a *difficulty (1–5), e.g. A1[Buy tickets]*2` };
             }
-            const [, id, title] = m;
+            const [, id, title, level] = m;
+            if (level !== undefined) {
+                if (levels.has(id) && levels.get(id) !== Number(level)) return { roadmap: null, error: `Line ${n + 1}: ${id} is given two difficulties` };
+                levels.set(id, Number(level));
+            }
             if (title !== undefined && cleanTitle(title)) titles.set(id, cleanTitle(title));
             else if (!titles.has(id)) titles.set(id, '');
             ids.push(id);
@@ -587,7 +624,11 @@ export function parseScript(text, previous = null) {
     const order = new Map((previous?.actions ?? []).map((a, i) => [a.id, i]));
     const before = new Map((previous?.actions ?? []).map((a) => [a.id, a])); // notes and skills aren't in the script: kept by id
     const actions = [...titles]
-        .map(([id, title]) => ({ ...before.get(id), id, title: title || id }))
+        .map(([id, title]) => {
+            const { difficulty: _old, ...kept } = before.get(id) ?? { id };
+            const level = levels.get(id) ?? DEFAULT_DIFFICULTY;
+            return { ...kept, id, title: title || id, ...(level === DEFAULT_DIFFICULTY ? {} : { difficulty: level }) };
+        })
         .sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity));
     if (actions.length > 200) return { roadmap: null, error: 'At most 200 quests' };
     const cycle = findCycle(actions.map((a) => a.id), edges);

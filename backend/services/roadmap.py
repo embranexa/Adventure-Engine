@@ -2,9 +2,11 @@
 
 The interface calls actions quests. A roadmap is stored on its adventure as JSON:
 
-    {"actions": [{"id": "A1", "title": "Buy tickets", "notes": "...", "skills": [...], "standby": true}, ...],
-                                         # notes, skills (ids) and standby optional; standby: set by
-                                         # hand when only waiting is left (it still blocks what follows)
+    {"actions": [{"id": "A1", "title": "Buy tickets", "notes": "...", "skills": [...], "standby": true,
+                  "difficulty": 4}, ...],
+                                         # notes, skills (ids), standby and difficulty optional; standby:
+                                         # set by hand when only waiting is left (it still blocks what
+                                         # follows); difficulty 1-5, 3 (the default) not stored
      "edges":   [["A1", "A2"], ...],     # A1 must be done before A2
      "done":    ["A1", ...]}
 
@@ -40,6 +42,7 @@ ROADMAP_PHASES = ("decomposing", "constructing", "consuming", "completed", "deco
 MAX_TITLE = 200
 MAX_NOTES = 2000
 MAX_SKILLS = 10
+DEFAULT_DIFFICULTY = 3
 ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 
 
@@ -103,6 +106,12 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any]:
             clean["skills"] = skills[:MAX_SKILLS]
         if action.get("standby") is True:
             clean["standby"] = True
+        difficulty = action.get("difficulty")
+        if difficulty is not None:
+            if not isinstance(difficulty, int) or isinstance(difficulty, bool) or not 1 <= difficulty <= 5:
+                raise InvalidRoadmap(f"quest {action_id}: difficulty goes from 1 to 5")
+            if difficulty != DEFAULT_DIFFICULTY:
+                clean["difficulty"] = difficulty
         clean_actions.append(clean)
 
     ids = [a["id"] for a in clean_actions]

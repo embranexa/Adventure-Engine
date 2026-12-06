@@ -159,6 +159,7 @@ class RoadmapAction(BaseModel):
     notes: str | None = Field(None, max_length=2000)
     skills: list[str] = Field(default_factory=list, max_length=10)  # ids of skill entities it practices
     standby: bool = False  # set by hand when only waiting is left; normalize keeps it only while not done
+    difficulty: int | None = Field(None, ge=1, le=5)  # 1-5; None: 3, the default
 
 
 class RoadmapPayload(BaseModel):

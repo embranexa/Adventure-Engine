@@ -3,7 +3,9 @@
 
 /**
  * AlembicScene — an adventure's action roadmap as a distillery seen from above:
- * each action is a still (steel base, glass column, liquid), each link a steel pipe.
+ * each action is a vessel (base, glass, liquid), each link a steel pipe. Its difficulty (1–5)
+ * picks the vessel, bigger as it takes more: vial, flask, still, retort-vat, Aludel (TIERS).
+ * Liquid fills any shape: an inner copy of the glass, clipped at the level, under a surface disc.
  *
  *   locked  near-empty glass, dim alloy       (waiting on another action)
  *   ready   half full of pulsing alloy        (a bottleneck: the next thing to do)
@@ -35,17 +37,49 @@ import { deferredResize, isResizing, viewOf } from './resizing.js';
 const LAYER_X = 74;       // spacing between steps (left to right)
 const ROW_Z = 58;         // spacing between actions in the same step
 const COLUMN_H = 26;
-const COLUMN_R = 6.5;
-const BASE_H = 3;
 const FRUSTUM = 240;      // world units shown vertically at zoom 1
 const VIEW_DIR = new THREE.Vector3(0.5, 1.05, 1).normalize(); // three-quarter, mostly from the front: steps run left to right
 const SPOT = 0xffd27a;                    // target gold
 const SPOT_H = 150;                       // the spotlight falls from this high
 const SPOT_R = 15;                        // its pool on the floor
-const LABEL_Y = BASE_H + COLUMN_H + 9;    // labels sit above this
 const JOG = 5;                            // spacing between pipes that jog across in the same gap
 const PIPE_Y = 2.2;
 const CURVE = 12;                         // a spline's runs per gap
+
+/**
+ * The vessels, by difficulty. profile: (radius, height) pairs from the glass's foot up, turned on
+ * a lathe with `seg` sides. base: the plinth's lathe profile. ring: the floor ring (inner, outer).
+ * cap: a lid on top (cork for the vial). bands: iron hoops (heights). body: 'glass' or 'iron'
+ * (an opaque body; the liquid shows through slits). vol: its volume next to the still's, which
+ * sets how slowly it fills.
+ */
+const arc = (cx, cy, r, from, to, steps) => Array.from({ length: steps + 1 }, (_, i) => {
+    const a = from + ((to - from) * i) / steps;
+    return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+});
+const TIERS = {
+    1: { name: 'vial', seg: 14, vol: 0.27, body: 'glass',
+        profile: [[0, 0], [2.8, 0.3], [3.8, 1.5], [4, 3], [4, 18.5], [4.6, 19.2], [4.6, 20]],
+        base: [[0, 0], [6, 0], [5.2, 1.6], [0, 1.6]], ring: [6.6, 7.6],
+        cap: { r: 3.5, h: 2.6, sink: 1.5, color: 0x6b4a2e, seg: 14 } },
+    2: { name: 'flask', seg: 16, vol: 0.65, body: 'glass',
+        profile: [...arc(0, 8, 8, -Math.PI / 2, Math.acos(2.6 / 8), 14).map(([x, y]) => [Math.abs(x), y]), [2.6, 24], [3.3, 24.6], [3.3, 25.4]],
+        base: [[0, 0], [6.5, 0], [5.4, 2.2], [0, 2.2]], ring: [8.4, 9.6],
+        cap: { r: 2.9, h: 2, sink: 1.2, color: 0x23262b, seg: 16 } },
+    3: { name: 'still', seg: 6, vol: 1, body: 'glass',
+        profile: [[6.5, 0], [6.5, 26]],
+        base: [[0, 0], [11.5, 0], [10, 3], [0, 3]], ring: [11.8, 13],
+        cap: { r: 7.7, h: 1.6, sink: -0.8, color: 0x23262b, seg: 6 } },
+    4: { name: 'retort-vat', seg: 8, vol: 2, body: 'glass',
+        profile: [[0, 0], [8.5, 0], [10.5, 1.6], [11, 4], [11, 17], [10, 20.5], [7.5, 23.5], [4, 25.5], [3.4, 26.5], [3.4, 29]],
+        base: [[0, 0], [14.5, 0], [13, 4], [0, 4]], ring: [15.2, 16.6], bands: [4.5, 10.5, 16.5],
+        cap: { r: 4.4, h: 1.8, sink: 0.4, color: 0x23262b, seg: 8 } },
+    5: { name: 'aludel', seg: 6, vol: 3.5, body: 'iron',
+        profile: [[0, 0], [7.6, 0], [10.6, 4], [10.6, 11], [7.6, 15], [10.6, 19], [10.6, 26], [7.6, 30], [10.6, 34], [10.6, 41], [7.6, 45], [5, 47], [5, 49]],
+        base: [[0, 0], [17.5, 0], [16, 2.5], [15, 2.5], [14, 5], [0, 5]], ring: [18.6, 20.2], bands: [0.6, 15, 30, 45],
+        cap: { r: 6.4, h: 5, sink: 0.5, color: 0x23262b, seg: 6, cone: true } },
+};
+const tierOf = (difficulty) => TIERS[difficulty] ?? TIERS[3];
 
 // Action colours follow the adventure's matter (roadmapColors in roadmap.js, set through
 // setColors): incomplete actions burn in `todo`, complete ones in `done`. Default: alloy
@@ -95,6 +129,7 @@ export class AlembicScene {
         this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
         this.renderer.setPixelRatio(Math.min(this.view.devicePixelRatio || 1, 2));
         this.renderer.setClearColor(0x000000, 0); // the panel's glass shows through
+        this.renderer.localClippingEnabled = true; // liquid is cut at its level
         this.container.appendChild(this.renderer.domElement);
 
         this.labels = el('div', 'alm-labels');
@@ -178,9 +213,6 @@ export class AlembicScene {
         const glow = new THREE.CanvasTexture(c);
         glow.colorSpace = THREE.SRGBColorSpace;
 
-        const glassShape = new THREE.CylinderGeometry(COLUMN_R, COLUMN_R, COLUMN_H, 6, 1, true);
-        const liquid = new THREE.CylinderGeometry(COLUMN_R - 0.9, COLUMN_R - 0.9, 1, 6);
-        liquid.translate(0, 0.5, 0); // grows upward from its base
         const pipe = new THREE.CylinderGeometry(0.75, 0.75, 1, 8);
         pipe.rotateX(Math.PI / 2); // along +Z, scaled to length
         const cone = new THREE.ConeGeometry(2.4, 6, 6);
@@ -193,12 +225,6 @@ export class AlembicScene {
 
         return {
             glow,
-            base: new THREE.CylinderGeometry(10, 11.5, BASE_H, 6),
-            ring: new THREE.RingGeometry(11.8, 13, 6),
-            glass: glassShape,
-            glassEdges: new THREE.EdgesGeometry(new THREE.CylinderGeometry(COLUMN_R, COLUMN_R, COLUMN_H, 6)),
-            liquid,
-            cap: new THREE.CylinderGeometry(COLUMN_R + 1.2, COLUMN_R + 1.2, 1.6, 6),
             pipe,
             cone,
             beam,
@@ -206,7 +232,9 @@ export class AlembicScene {
             joint: new THREE.SphereGeometry(0.95, 8, 6),
             pipeTraced: new THREE.MeshStandardMaterial({ color: 0x5a3010, emissive: ALLOY, emissiveIntensity: 0.9, metalness: 0.4, roughness: 0.4 }), // recoloured by setColors
             pipeDim: new THREE.MeshStandardMaterial({ color: 0x2a2d33, metalness: 0.6, roughness: 0.5, transparent: true, opacity: 0.3 }),
-            sand: new THREE.TorusGeometry(COLUMN_R + 0.6, 0.35, 6, 6),
+            sand: new THREE.TorusGeometry(1, 0.055, 6, 24), // scaled to the glass where it passes
+            disc: new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2), // a liquid's surface, scaled to the glass
+            iron: new THREE.MeshStandardMaterial({ color: 0x15171b, metalness: 0.85, roughness: 0.38 }),
             steel: new THREE.MeshStandardMaterial({ color: STEEL, metalness: 0.75, roughness: 0.42 }),
             pipeIdle: new THREE.MeshStandardMaterial({ color: 0x3a3e45, metalness: 0.7, roughness: 0.45 }),
             pipeLit: new THREE.MeshStandardMaterial({ color: 0x6b1a20, emissive: ANIMUS, emissiveIntensity: 0.55, metalness: 0.4, roughness: 0.4 }),  // recoloured by setColors
@@ -234,6 +262,68 @@ export class AlembicScene {
                 }`,
             transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
         });
+    }
+
+    /** One vessel's shared geometry (built once per tier). */
+    _tier(level) {
+        this._tiers ??= new Map();
+        if (this._tiers.has(level)) return this._tiers.get(level);
+        const T = tierOf(level);
+        const v2 = (pts) => pts.map(([r, y]) => new THREE.Vector2(r, y));
+        const baseH = T.base[T.base.length - 1][1];
+        const top = T.profile[T.profile.length - 1][1];
+        // the liquid: the glass drawn in, closed at the bottom, lifted off the foot
+        const inset = T.body === 'iron' ? 1.4 : 0.9;
+        const inner = T.profile.map(([r, y]) => [Math.max(0, r - inset), y + 0.4]);
+        if (inner[0][0] > 0) inner.unshift([0, inner[0][1]]);
+        const glass = new THREE.LatheGeometry(v2(T.profile), T.seg);
+        const bands = (T.bands ?? []).map((y) => {
+            const g = new THREE.TorusGeometry(this._radiusAt(T.profile, y) + 0.35, 0.55, 5, T.seg);
+            g.rotateX(Math.PI / 2);
+            g.rotateY(Math.PI / T.seg);
+            g.translate(0, baseH + y, 0);
+            return g;
+        });
+        const cap = T.cap.cone ? new THREE.ConeGeometry(T.cap.r, T.cap.h, T.cap.seg) : new THREE.CylinderGeometry(T.cap.r, T.cap.r, T.cap.h, T.cap.seg);
+        const t = {
+            T, baseH, top, inner, glassTop: baseH + top,
+            capTop: baseH + top - T.cap.sink + T.cap.h,
+            fillFrom: baseH + inner[0][1], fillTo: baseH + top - 0.9,
+            base: new THREE.LatheGeometry(v2(T.base), T.base.length > 4 ? T.seg : T.seg),
+            ring: new THREE.RingGeometry(T.ring[0], T.ring[1], Math.max(T.seg, 6)),
+            glass,
+            glassEdges: T.body === 'glass' ? new THREE.EdgesGeometry(glass, 24) : null,
+            liquid: new THREE.LatheGeometry(v2(inner), T.seg),
+            cap,
+            bands,
+            reach: T.ring[1], // pipes stop at the floor ring
+        };
+        this._tiers.set(level, t);
+        return t;
+    }
+
+    /** The radius of a profile at height y (linear between its points). */
+    _radiusAt(profile, y) {
+        if (y <= profile[0][1]) return profile[0][0];
+        for (let i = 1; i < profile.length; i++) {
+            const [r0, y0] = profile[i - 1], [r1, y1] = profile[i];
+            if (y <= y1) return y1 === y0 ? Math.max(r0, r1) : r0 + ((r1 - r0) * (y - y0)) / (y1 - y0);
+        }
+        return profile[profile.length - 1][0];
+    }
+
+    /** The Aludel's iron skin: opaque, with a narrow slit down the middle of each face. */
+    _slitTexture() {
+        if (this._slits) return this._slits;
+        const c = document.createElement('canvas');
+        c.width = 256; c.height = 64;
+        const g = c.getContext('2d');
+        g.fillStyle = '#fff';
+        g.fillRect(0, 0, 256, 64);
+        g.fillStyle = '#000';
+        for (let i = 0; i < 6; i++) g.fillRect(((i + 0.5) / 6) * 256 - 2, 4, 4, 54);
+        this._slits = new THREE.CanvasTexture(c);
+        return this._slits;
     }
 
     _glow(color, scale, opacity) {
@@ -288,6 +378,12 @@ export class AlembicScene {
             const x = info.layer * LAYER_X; // step 0 at x = 0: growing to the right moves nothing already there
             const z = info.slot * ROW_Z; // roadmap.js lays it out (tidy)
             let node = this.nodes.get(info.id);
+            if (node && node.tier !== info.difficulty) { // another vessel: swap it where it stands
+                const at = node.group.position.clone();
+                this._removeNode(info.id, node);
+                node = this._addNode(info, at.x, at.z);
+                node.group.scale.setScalar(0.6);
+            }
             if (!node) node = this._addNode(info, x, z);
             node.target.set(x, 0, z);
             if (node.title !== info.title) node.measured = false; // its label's size changed
@@ -296,6 +392,8 @@ export class AlembicScene {
             node.labelId.textContent = verb ? `${info.id} · ${verb}` : info.id;
             node.labelTitle.textContent = subject || verb;
             node.label.classList.toggle('noverb', !verb);
+            node.labelPips.textContent = '◆'.repeat(info.difficulty);
+            node.label.dataset.tier = String(info.difficulty);
             node.label.title = `${info.id} · ${info.title}`;
             this._setState(node, info.standby ? 'standby' : info.state);
             node.standby = info.standby;
@@ -324,46 +422,54 @@ export class AlembicScene {
 
     _addNode(info, x, z) {
         const S = this.shared;
+        const t = this._tier(info.difficulty);
+        const T = t.T;
         const group = new THREE.Group();
         group.position.set(x, 0, z);
         group.scale.setScalar(0.01); // grows in
 
-        const base = new THREE.Mesh(S.base, S.steel);
-        base.position.y = BASE_H / 2;
+        const base = new THREE.Mesh(t.base, T.body === 'iron' ? S.iron : S.steel);
         const ringMat = new THREE.MeshBasicMaterial({ color: 0x3a3e45, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false });
-        const ring = new THREE.Mesh(S.ring, ringMat);
+        const ring = new THREE.Mesh(t.ring, ringMat);
         ring.rotation.x = -Math.PI / 2;
         ring.position.y = 0.15;
 
-        const glassMat = new THREE.MeshStandardMaterial({
-            color: 0xcfd8e3, transparent: true, opacity: 0.1, metalness: 0.1, roughness: 0.08,
-            side: THREE.DoubleSide, depthWrite: false,
-        });
-        const glass = new THREE.Mesh(S.glass, glassMat);
-        glass.position.y = BASE_H + COLUMN_H / 2;
-        const edges = new THREE.LineSegments(S.glassEdges, S.edgeLine);
-        edges.position.copy(glass.position);
+        const glassMat = T.body === 'iron'
+            ? new THREE.MeshStandardMaterial({ color: 0x15171b, metalness: 0.85, roughness: 0.38, alphaMap: this._slitTexture(), alphaTest: 0.5, side: THREE.DoubleSide })
+            : new THREE.MeshStandardMaterial({
+                color: 0xcfd8e3, transparent: true, opacity: 0.1, metalness: 0.1, roughness: 0.08,
+                side: THREE.DoubleSide, depthWrite: false,
+            });
+        const glass = new THREE.Mesh(t.glass, glassMat);
+        glass.position.y = t.baseH;
+        const edges = t.glassEdges ? new THREE.LineSegments(t.glassEdges, S.edgeLine) : new THREE.Group();
+        edges.position.y = t.baseH;
 
+        // the liquid: clipped at its level (a plane in world space, moved every frame)
+        const clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
         const liquidMat = new THREE.MeshStandardMaterial({
             color: SHADE, emissive: ALLOY, emissiveIntensity: 0, transparent: true, opacity: 0.9,
             metalness: 0, roughness: 0.65, // matte, so white highlights don't wash the hue out
+            clippingPlanes: [clip], side: THREE.DoubleSide,
         });
-        const liquid = new THREE.Mesh(S.liquid, liquidMat);
-        liquid.position.y = BASE_H + 0.4;
-        liquid.scale.y = 0.01;
+        const liquid = new THREE.Mesh(t.liquid, liquidMat);
+        liquid.position.y = t.baseH;
+        const surface = new THREE.Mesh(S.disc, liquidMat.clone());
+        surface.material.clippingPlanes = null;
+        surface.material.side = THREE.FrontSide;
 
-        const cap = new THREE.Mesh(S.cap, S.steel);
-        cap.position.y = BASE_H + COLUMN_H + 0.8;
+        const cap = new THREE.Mesh(t.cap, T.cap.color === 0x23262b ? S.steel : new THREE.MeshStandardMaterial({ color: T.cap.color, roughness: 0.9, metalness: 0 }));
+        cap.position.y = t.glassTop - T.cap.sink + T.cap.h / 2;
+        const bands = t.bands.map((g) => new THREE.Mesh(g, S.steel));
 
-        const glow = this._glow(ALLOY, 34, 0);
-        glow.position.y = BASE_H + COLUMN_H + 3;
-        const halo = this._glow(0xffffff, 40, 0); // selection / link-source halo at the base
+        const glow = this._glow(ALLOY, 34 * Math.cbrt(T.vol), 0);
+        glow.position.y = t.capTop + 2;
+        const halo = this._glow(0xffffff, 40 * Math.cbrt(T.vol), 0); // selection / link-source halo at the base
         halo.position.y = 2;
 
         // standing by: a ring that sinks down the glass, like sand in a timer
         const sand = new THREE.Mesh(S.sand, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
         sand.rotation.x = Math.PI / 2;
-        sand.rotation.z = Math.PI / 6; // flats line up with the hexagonal glass
         sand.visible = false;
 
         // target: a spotlight from above, and the pool of light it makes on the floor
@@ -374,16 +480,18 @@ export class AlembicScene {
         const pool = new THREE.Mesh(S.pool, poolMat);
         pool.position.y = 0.3;
         spot.add(beam, pool);
+        spot.scale.setScalar(Math.max(1, T.ring[1] / 13));
         spot.visible = false;
 
-        for (const m of [base, glass, liquid, cap]) m.userData.id = info.id;
-        group.add(base, ring, glass, edges, liquid, cap, glow, halo, sand, spot);
+        for (const m of [base, glass, liquid, surface, cap, ...bands]) m.userData.id = info.id;
+        group.add(base, ring, glass, edges, liquid, surface, cap, ...bands, glow, halo, sand, spot);
         this.nodeGroup.add(group);
 
         const label = el('div', 'alm-label');
         const labelId = el('b', '', info.id);
         const labelTitle = el('span', '', info.title);
-        label.append(labelId, labelTitle);
+        const labelPips = el('i', 'alm-pips');
+        label.append(labelId, labelTitle, labelPips);
         label.addEventListener('click', (e) => { e.stopPropagation(); this.onSelect(info.id); });
         label.addEventListener('dblclick', (e) => { e.stopPropagation(); this.onActivate(info.id); });
         label.addEventListener('pointerenter', () => this._setHover(info.id));
@@ -391,7 +499,7 @@ export class AlembicScene {
         this.labels.appendChild(label);
 
         const node = {
-            id: info.id, group, ring, glass, liquid, glow, halo, label, labelId, labelTitle,
+            id: info.id, tier: info.difficulty, t, group, ring, glass, liquid, surface, clip, glow, halo, label, labelId, labelTitle, labelPips,
             sand, spot, beam, pool, standby: false, targeted: false, spotOn: 0, sandOn: 0, dimmed: false, dim: 0,
             target: new THREE.Vector3(x, 0, z), fill: 0, state: null, flare: 0, phase: Math.random() * Math.PI * 2,
         };
@@ -403,7 +511,7 @@ export class AlembicScene {
         this.nodeGroup.remove(node.group);
         node.group.traverse((o) => {
             // shared geometries/materials stay; per-node materials go
-            if (o.material && ![this.shared.steel, this.shared.edgeLine].includes(o.material)) o.material.dispose();
+            if (o.material && ![this.shared.steel, this.shared.iron, this.shared.edgeLine].includes(o.material)) o.material.dispose();
         });
         node.label.remove();
         this.nodes.delete(id);
@@ -438,11 +546,13 @@ export class AlembicScene {
         this.looks ??= looks(ALLOY, ANIMUS);
         const look = this.looks[state];
         node.look = look;
-        node.liquid.material.color.setHex(look.liquid);
-        node.liquid.material.emissive.setHex(look.light);
+        for (const m of [node.liquid.material, node.surface.material]) {
+            m.color.setHex(look.liquid);
+            m.emissive.setHex(look.light);
+        }
         node.glow.material.color.setHex(look.light);
         node.ring.material.color.setHex(look.ring);
-        node.glass.material.opacity = state === 'locked' || state === 'standby' ? 0.06 : 0.12;
+        if (node.t.T.body === 'glass') node.glass.material.opacity = state === 'locked' || state === 'standby' ? 0.06 : 0.12;
         node.label.dataset.state = state;
         if (state === 'done' && !wasDone && !quiet && node.fill > 0) node.flare = 1; // just completed: flare
     }
@@ -588,7 +698,7 @@ export class AlembicScene {
             for (let i = 0; i < 12; i++) {
                 const s = new THREE.Sprite(this.shared.spark.clone());
                 s.scale.setScalar(3 + Math.random() * 3);
-                s.position.set(node.group.position.x, BASE_H + COLUMN_H + 2, node.group.position.z);
+                s.position.set(node.group.position.x, node.t.capTop + 2, node.group.position.z);
                 const a = Math.random() * Math.PI * 2, r = 10 + Math.random() * 22;
                 s.userData = { v: new THREE.Vector3(Math.cos(a) * r, 34 + Math.random() * 40, Math.sin(a) * r), life: 1 + Math.random() * 0.8, age: 0 };
                 this.fxGroup.add(s);
@@ -669,8 +779,14 @@ export class AlembicScene {
             const s = node.group.scale.x + (1 - node.group.scale.x) * k;
             node.group.scale.setScalar(s);
 
-            node.fill += (look.fill - node.fill) * (1 - Math.exp(-dt * 3)); // liquid rises/falls
-            node.liquid.scale.y = Math.max(0.01, node.fill * (COLUMN_H - 1.2));
+            // liquid rises/falls, slower the more the vessel holds
+            node.fill += (look.fill - node.fill) * (1 - Math.exp((-dt * 3) / Math.sqrt(node.t.T.vol)));
+            const level = this._level(node);
+            node.clip.constant = level * node.group.scale.y; // world height (the group stands on the floor)
+            const r = this._radiusAt(node.t.inner, level - node.t.baseH);
+            node.surface.position.y = level - 0.02;
+            node.surface.scale.set(r, 1, r);
+            node.surface.visible = node.fill > 0.012 && r > 0.2;
             node.flare = Math.max(0, node.flare - dt * 0.9);
 
             // ready pulses; standing by holds still (nothing for you to do but wait)
@@ -680,6 +796,7 @@ export class AlembicScene {
             // capped: past ~1.1 the red channel clips and the hue drifts toward yellow-white
             const fade = 1 - 0.75 * node.dim;
             node.liquid.material.emissiveIntensity = Math.min(1.1, look.emissive * (pulsing ? 0.6 + 0.4 * pulse : 1) + node.flare * 0.3) * fade;
+            node.surface.material.emissiveIntensity = node.liquid.material.emissiveIntensity;
             node.glow.material.opacity = (look.glow * (pulsing ? 0.45 + 0.55 * pulse : 1) + node.flare * 0.8) * fade;
 
             // the sand ring: sinks from the cap to the liquid, over and over
@@ -687,8 +804,10 @@ export class AlembicScene {
             node.sand.visible = node.sandOn > 0.01;
             if (node.sand.visible) {
                 const t = ((this.time * 0.12 + node.phase) % 1); // slow: nothing to hurry
-                const top = BASE_H + COLUMN_H - 1, bottom = BASE_H + 0.4 + node.fill * (COLUMN_H - 1.2) + 0.6;
+                const top = node.t.fillTo, bottom = this._level(node) + 0.6;
                 node.sand.position.y = top + (bottom - top) * t;
+                const sr = this._radiusAt(node.t.T.profile, node.sand.position.y - node.t.baseH) + 0.5;
+                node.sand.scale.set(sr, sr, sr);
                 node.sand.material.color.setHex(look.light);
                 node.sand.material.opacity = node.sandOn * 0.45 * Math.sin(Math.PI * t); // faint: a reminder, not a call
             }
@@ -706,8 +825,9 @@ export class AlembicScene {
                 node.beam.material.uniforms.time.value = this.time + node.phase;
                 node.pool.material.opacity = node.spotOn * (0.5 + 0.12 * breathe) * lift;
             }
-            node.glow.scale.setScalar(34 + node.flare * 30);
-            node.glow.position.y = BASE_H + Math.max(4, node.fill * COLUMN_H) + 2;
+            const size = Math.cbrt(node.t.T.vol);
+            node.glow.scale.setScalar((34 + node.flare * 30) * size);
+            node.glow.position.y = Math.max(node.t.fillFrom + 4, this._level(node)) + 2;
 
             const selected = node.id === this.selectedId;
             const linking = node.id === this.linkFromId;
@@ -727,7 +847,7 @@ export class AlembicScene {
             if (!src || !tgt) continue;
             a.copy(src.group.position).setY(PIPE_Y);
             b.copy(tgt.group.position).setY(PIPE_Y);
-            const path = this._trim(this._route(e, a, b), 13, 16);
+            const path = this._trim(this._route(e, a, b), src.t.reach, tgt.t.reach + 3);
             for (const m of e.segs) m.visible = false;
             for (const m of e.joints) m.visible = false;
             if (!path) { e.cone.visible = e.packet.visible = false; continue; }
@@ -776,6 +896,11 @@ export class AlembicScene {
         this._placeLabels();
     }
 
+    /** The liquid's height in the vessel (group space). */
+    _level(node) {
+        return node.t.fillFrom + node.fill * (node.t.fillTo - node.t.fillFrom);
+    }
+
     /** Who keeps a full label when labels collide: what needs you first, locked last. */
     _rank(node) {
         if (node.id === this.selectedId || node.id === this.hoverId || node.id === this.linkFromId) return 0;
@@ -791,7 +916,7 @@ export class AlembicScene {
         const shown = [];
         for (const node of this.nodes.values()) {
             this._v.copy(node.group.position);
-            this._v.y = LABEL_Y;
+            this._v.y = node.t.capTop + 9;
             this._v.project(this.camera);
             const off = this._v.z > 1 || Math.abs(this._v.x) > 1.2 || Math.abs(this._v.y) > 1.2;
             node.label.style.display = off ? 'none' : '';
@@ -857,6 +982,10 @@ export class AlembicScene {
             if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose());
         });
         for (const v of Object.values(this.shared)) v?.dispose?.();
+        for (const t of this._tiers?.values() ?? []) {
+            for (const g of [t.base, t.ring, t.glass, t.glassEdges, t.liquid, t.cap, ...t.bands]) g?.dispose();
+        }
+        this._slits?.dispose();
         this.renderer.dispose();
         this.container.remove();
     }

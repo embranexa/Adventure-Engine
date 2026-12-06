@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { html } from '../../html.js';
 import { useWorkspaceStore } from '../../store.js';
 import {
-    addAction, analyze, orEmpty, promotionTarget, removeAction, renameAction, roadmapColors, setNotes, setSkills, setStandby, toggleDone, toggleLink,
+    DIFFICULTIES, addAction, analyze, orEmpty, promotionTarget, removeAction, renameAction, roadmapColors, setDifficulty, setNotes, setSkills, setStandby, toggleDone, toggleLink,
     trace as traceChain,
 } from '../../lib/roadmap.js';
 import { FIRST_VERB, joinTitle, splitTitle } from '../../lib/quests.js';
@@ -49,9 +49,10 @@ const STATUS = /** @type {{ key: QuestStatus, label: string, hint: string }[]} *
  * @param {{ info: import('../../lib/roadmap.js').ActionInfo, linking: boolean, status: QuestStatus, onStatus: (s: QuestStatus) => void, waiting: string[],
  *           trace: 'up' | 'down' | null, upCount: number, downCount: number, onTrace: (way: 'up' | 'down') => void,
  *           onRename: (t: string) => void, onNotes: (t: string) => void, onSkills: (ids: string[]) => void, onLink: () => void,
- *           onAddNext: () => void, onDelete: () => void, autoFocus: boolean }} props
+ *           onAddNext: () => void, onDelete: () => void, autoFocus: boolean,
+ *           onDifficulty: (level: number) => void, levels: [number, number] }} props
  */
-function ActionBar({ info, linking, status, onStatus, waiting, trace, upCount, downCount, onTrace, onRename, onNotes, onSkills, onLink, onAddNext, onDelete, autoFocus }) {
+function ActionBar({ info, linking, status, onStatus, waiting, trace, upCount, downCount, onTrace, onRename, onNotes, onSkills, onLink, onAddNext, onDelete, autoFocus, onDifficulty, levels }) {
     const { verb, subject } = splitTitle(info.title);
     const [draft, setDraft] = useState(subject);
     const [notes, setNotesDraft] = useState(info.notes);
@@ -94,6 +95,13 @@ function ActionBar({ info, linking, status, onStatus, waiting, trace, upCount, d
                     if (e.key === 'Escape') { setDraft(subject); /** @type {HTMLInputElement} */ (e.target).blur(); }
                 }}
             />
+            <span className="alm-diff" role="radiogroup" aria-label="Difficulty">
+                ${DIFFICULTIES.map((d) => html`
+                    <button key=${d.level} role="radio" aria-checked=${info.difficulty === d.level} className=${info.difficulty >= d.level ? 'on' : ''}
+                        disabled=${d.level < levels[0] || d.level > levels[1]}
+                        title=${`Difficulty ${d.level}: ${d.vessel}. ${d.hint}`} onClick=${() => d.level !== info.difficulty && onDifficulty(d.level)}>◆</button>`)}
+                <span className="alm-diff-name">${DIFFICULTIES[info.difficulty - 1]?.vessel}</span>
+            </span>
             ${info.state === 'locked'
                 ? html`<span className="alm-bar-locked" title=${`Waiting on: ${waiting.join(', ')}`}>Locked</span>`
                 : html`<select className=${`alm-status ${status}`} value=${status} aria-label="Quest status"
@@ -371,6 +379,8 @@ export function AlembicPanel() {
                             onRename=${(/** @type {string} */ t) => save(renameAction(roadmap, selectedInfo.id, t))}
                             onNotes=${(/** @type {string} */ t) => save(setNotes(roadmap, selectedInfo.id, t))}
                             onSkills=${(/** @type {string[]} */ ids) => save(setSkills(roadmap, selectedInfo.id, ids))}
+                            onDifficulty=${(/** @type {number} */ level) => save(setDifficulty(roadmap, selectedInfo.id, level))}
+                            levels=${[1, 5]}
                             onLink=${() => setLinkFrom(linkFrom === selectedInfo.id ? null : selectedInfo.id)}
                             onAddNext=${() => add(selectedInfo.id)}
                             onDelete=${() => { save(removeAction(roadmap, selectedInfo.id)); setSelected(null); }}
