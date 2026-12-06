@@ -12,6 +12,22 @@ Branch `anvil-bosses`, one commit per phase. Decisions from the 2026-12-05 sessi
 | 4 | Decompose (one level of groups) | done |
 | 5 | Dormant adventures | done |
 
+All five phases were built and committed on 2026-12-05. They are waiting for the user's review
+and merge.
+
+- **Checks:** `node --experimental-default-type=module scripts/check_roadmap.mjs` (group rules,
+  script round trip, stability).
+- **Verified:** screenshots on a copy of the database, through scripts/twin_screenshot.py.
+- **Not tested in a real browser:** click flows (the Decompose and + Member buttons, double-click
+  to open or close a group, the dormant date picker).
+
+**Follow-ups, not built:**
+- Ambrosia pay weighted by difficulty. Pay still splits evenly over quests.
+- Pinning nodes to rows.
+- Heat haze over bosses.
+- Dimming the vessels near a boss.
+- A partial-progress fill for single big quests.
+
 ## 1. Stable layout
 
 Problem: `tidy()` in `frontend/js/lib/roadmap.js` lays everything out from scratch on every edit.
