@@ -16,6 +16,14 @@
  *   target (chosen in the Crucible): a spotlight falls on the still
  *   trace (what the selected quest waits on, or holds up): those stills stay lit, the rest dim
  *
+ *   bosses (difficulty 4–5): a magic circle turns beneath (two rings; three, crimson, for an
+ *   Aludel), a shadow pools on the floor, the liquid throbs like a heartbeat and moves heavily,
+ *   steam (4) or embers (5) rise. An Aludel is chained down; a decomposed boss has one chain per
+ *   member, snapped as each is done. Awakening (its way clears): the circle flares, the chains
+ *   go taut. Defeat (done): the chains shatter, a shockwave crosses the floor, its neighbours
+ *   rock, and it stays gilded (gold cap; a crown on an Aludel) as a trophy.
+ *   dormant (setDormant): circles stop, nothing rises, the glass frosts.
+ *
  *   Pipes run square (out of a still, along its step, a jog across between steps, on into the
  *   next) or as splines (an S-curve between steps, level where it meets a still): setPipeStyle.
  *   A link that skips steps follows the waypoints roadmap.js laid for it (analysis.routes).
@@ -80,6 +88,24 @@ const TIERS = {
         cap: { r: 6.4, h: 5, sink: 0.5, color: 0x23262b, seg: 6, cone: true } },
 };
 const tierOf = (difficulty) => TIERS[difficulty] ?? TIERS[3];
+const CRIMSON = 0xc0182a;
+const GOLD = 0xe8c35a;
+const CHAIN_LINKS = 12;
+const MAX_CHAINS = 10;
+const PARTICLES = { 4: 10, 5: 18 };       // steam / embers per boss
+
+/** A heartbeat (lub-dub) in 0..1, period 1.5 s. */
+function heartbeat(t) {
+    const x = ((t % 1.5) + 1.5) % 1.5;
+    const g = (c, w) => Math.exp(-(((x - c) / w) ** 2));
+    return Math.max(g(0.12, 0.07), 0.65 * g(0.42, 0.08));
+}
+
+/** A small seeded random (the runes of a circle are the same every time). */
+function seeded(seed) {
+    let a = seed >>> 0;
+    return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; };
+}
 
 // Action colours follow the adventure's matter (roadmapColors in roadmap.js, set through
 // setColors): incomplete actions burn in `todo`, complete ones in `done`. Default: alloy
@@ -235,6 +261,20 @@ export class AlembicScene {
             sand: new THREE.TorusGeometry(1, 0.055, 6, 24), // scaled to the glass where it passes
             disc: new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2), // a liquid's surface, scaled to the glass
             iron: new THREE.MeshStandardMaterial({ color: 0x15171b, metalness: 0.85, roughness: 0.38 }),
+            gold: new THREE.MeshStandardMaterial({ color: 0xc9992e, emissive: 0x3a2806, emissiveIntensity: 1, metalness: 1, roughness: 0.28 }),
+            chain: new THREE.MeshStandardMaterial({ color: 0x4a4e56, metalness: 0.9, roughness: 0.35 }),
+            link: new THREE.TorusGeometry(0.85, 0.26, 4, 8).scale(1.45, 1, 1),
+            post: new THREE.CylinderGeometry(0.7, 0.95, 3.2, 6).translate(0, 1.6, 0),
+            plane: new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
+            wave: new THREE.RingGeometry(0.92, 1, 64).rotateX(-Math.PI / 2),
+            crown: (() => { // a gold crown for a defeated Aludel: a band and six points
+                const parts = [new THREE.TorusGeometry(4.2, 0.6, 5, 18).rotateX(Math.PI / 2)];
+                for (let i = 0; i < 6; i++) {
+                    const a = (i / 6) * Math.PI * 2;
+                    parts.push(new THREE.ConeGeometry(0.9, 3.4, 5).translate(Math.cos(a) * 4.2, 1.9, Math.sin(a) * 4.2));
+                }
+                return parts;
+            })(),
             steel: new THREE.MeshStandardMaterial({ color: STEEL, metalness: 0.75, roughness: 0.42 }),
             pipeIdle: new THREE.MeshStandardMaterial({ color: 0x3a3e45, metalness: 0.7, roughness: 0.45 }),
             pipeLit: new THREE.MeshStandardMaterial({ color: 0x6b1a20, emissive: ANIMUS, emissiveIntensity: 0.55, metalness: 0.4, roughness: 0.4 }),  // recoloured by setColors
@@ -326,6 +366,272 @@ export class AlembicScene {
         return this._slits;
     }
 
+    /**
+     * A boss's magic circle, three layers drawn white (tinted by their materials): the outer
+     * band of runes, the inscribed star (a hexagram; a heptagram for an Aludel), and an inner
+     * ring of ticks.
+     */
+    _circleTextures(level) {
+        this._circles ??= new Map();
+        if (this._circles.has(level)) return this._circles.get(level);
+        const N = 512, C = N / 2;
+        const make = (draw) => {
+            const c = document.createElement('canvas');
+            c.width = c.height = N;
+            const g = c.getContext('2d');
+            g.strokeStyle = g.fillStyle = '#fff';
+            g.lineCap = 'round';
+            g.shadowColor = '#fff';
+            g.shadowBlur = 6;
+            draw(g);
+            const tex = new THREE.CanvasTexture(c);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            return tex;
+        };
+        const ring = (g, r, w) => { g.lineWidth = w; g.beginPath(); g.arc(C, C, r * C, 0, Math.PI * 2); g.stroke(); };
+        const rand = seeded(level * 7919);
+        const outer = make((g) => {
+            ring(g, 0.97, 4);
+            ring(g, 0.86, 2.5);
+            const n = level === 5 ? 32 : 22;
+            g.lineWidth = 2.2;
+            for (let i = 0; i < n; i++) { // a rune: a few strokes on a 3x3 grid
+                const a = (i / n) * Math.PI * 2;
+                g.save();
+                g.translate(C + Math.cos(a) * 0.915 * C, C + Math.sin(a) * 0.915 * C);
+                g.rotate(a + Math.PI / 2);
+                const s = 7;
+                g.beginPath();
+                for (let k = 0; k < 2 + Math.floor(rand() * 3); k++) {
+                    const p = () => [(Math.floor(rand() * 3) - 1) * s, (Math.floor(rand() * 3) - 1) * s];
+                    const [x0, y0] = p(), [x1, y1] = p();
+                    g.moveTo(x0, y0);
+                    g.lineTo(x1, y1);
+                }
+                g.stroke();
+                g.restore();
+            }
+        });
+        const inner = make((g) => {
+            ring(g, 0.74, 3);
+            const pts = level === 5 ? 7 : 6, step = level === 5 ? 3 : 2;
+            g.lineWidth = 2.5;
+            g.beginPath();
+            for (let k = 0; k <= pts; k++) {
+                const a = ((k * step) / pts) * Math.PI * 2 - Math.PI / 2;
+                const x = C + Math.cos(a) * 0.74 * C, y = C + Math.sin(a) * 0.74 * C;
+                if (k) g.lineTo(x, y); else g.moveTo(x, y);
+            }
+            if (level !== 5) { // a hexagram is two triangles
+                for (let k = 0; k <= 3; k++) {
+                    const a = ((k * 2 + 1) / 6) * Math.PI * 2 - Math.PI / 2;
+                    const x = C + Math.cos(a) * 0.74 * C, y = C + Math.sin(a) * 0.74 * C;
+                    if (k) g.lineTo(x, y); else g.moveTo(x, y);
+                }
+            }
+            g.stroke();
+            ring(g, 0.3, 2);
+        });
+        const core = make((g) => {
+            ring(g, 0.56, 2);
+            ring(g, 0.5, 1.5);
+            g.lineWidth = 2;
+            for (let i = 0; i < 48; i++) {
+                const a = (i / 48) * Math.PI * 2, r0 = i % 4 ? 0.51 : 0.47;
+                g.beginPath();
+                g.moveTo(C + Math.cos(a) * r0 * C, C + Math.sin(a) * r0 * C);
+                g.lineTo(C + Math.cos(a) * 0.555 * C, C + Math.sin(a) * 0.555 * C);
+                g.stroke();
+            }
+        });
+        const out = level === 5 ? [outer, inner, core] : [outer, inner];
+        this._circles.set(level, out);
+        return out;
+    }
+
+    /** The boss parts of a vessel (difficulty 4–5): circle, shadow, chains, particles, crown. */
+    _addBoss(node) {
+        const S = this.shared, t = node.t, level = node.tier;
+        const R = t.T.ring[1] * 1.45;
+        const boss = { R, layers: [], tension: 0.35, snap: [], chainCount: 0, snapped: 0, awaken: 0, spin: Math.random() * 6 };
+        const shadow = new THREE.Mesh(S.plane, new THREE.MeshBasicMaterial({ map: S.glow, color: 0x000000, transparent: true, opacity: 0.6, depthWrite: false }));
+        shadow.scale.setScalar(R * 1.25);
+        shadow.position.y = 0.08;
+        shadow.renderOrder = -1;
+        node.group.add(shadow);
+        this._circleTextures(level).forEach((map, i) => {
+            const m = new THREE.Mesh(S.plane, new THREE.MeshBasicMaterial({ map, color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+            m.scale.setScalar(R);
+            m.position.y = 0.2 + i * 0.05;
+            node.group.add(m);
+            boss.layers.push({ mesh: m, speed: [0.12, -0.2, 0.32][i] * (level === 5 ? 1.2 : 1) });
+        });
+        boss.shadow = shadow;
+        // chains: links and posts, instanced; laid out by _layChains
+        boss.links = new THREE.InstancedMesh(S.link, S.chain, MAX_CHAINS * CHAIN_LINKS);
+        boss.posts = new THREE.InstancedMesh(S.post, S.steel, MAX_CHAINS);
+        boss.links.count = boss.posts.count = 0;
+        boss.links.frustumCulled = boss.posts.frustumCulled = false;
+        node.group.add(boss.links, boss.posts);
+        // steam (4) or embers (5)
+        const n = PARTICLES[level];
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+        const pts = new THREE.Points(geo, new THREE.PointsMaterial({
+            map: S.glow, size: level === 5 ? 2.6 : 6, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        }));
+        pts.frustumCulled = false;
+        node.group.add(pts);
+        boss.points = pts;
+        boss.motes = Array.from({ length: n }, () => ({ age: 1, life: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }));
+        if (level === 5) {
+            boss.crown = new THREE.Group();
+            for (const g of S.crown) boss.crown.add(new THREE.Mesh(g, S.gold));
+            boss.crown.position.y = t.capTop + 0.6;
+            boss.crown.visible = false;
+            node.group.add(boss.crown);
+        }
+        node.boss = boss;
+    }
+
+    /** Where a boss's chains run: from the vessel's flank to posts in its circle. */
+    _layChains(node) {
+        const b = node.boss, t = node.t, n = b.chainCount;
+        b.links.count = n * CHAIN_LINKS;
+        b.posts.count = n;
+        if (!n) return;
+        const m = new THREE.Matrix4(), q = new THREE.Quaternion(), roll = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1);
+        const X = new THREE.Vector3(1, 0, 0), A = new THREE.Vector3(), P = new THREE.Vector3(), p = new THREE.Vector3(), d = new THREE.Vector3(), prev = new THREE.Vector3();
+        const ay = t.baseH + (t.top * 0.55);
+        const ar = this._radiusAt(t.T.profile, t.top * 0.55) + 0.4;
+        const sag = 0.6 + (1 - b.tension) * 7;
+        for (let i = 0; i < n; i++) {
+            const a = ((i + 0.5) / n) * Math.PI * 2 + Math.PI / 12;
+            A.set(Math.cos(a) * ar, ay, Math.sin(a) * ar);
+            P.set(Math.cos(a) * b.R * 0.92, 3.1, Math.sin(a) * b.R * 0.92);
+            m.makeTranslation(P.x, 0, P.z);
+            b.posts.setMatrixAt(i, m);
+            const snap = b.snap[i] ?? 0;
+            for (let j = 0; j < CHAIN_LINKS; j++) {
+                const u = (j + 0.5) / CHAIN_LINKS;
+                // whole: a hanging curve from the flank to the post
+                p.lerpVectors(A, P, u);
+                p.y -= sag * 4 * u * (1 - u);
+                if (snap > 0) { // broken: the post's half lies on the floor, the rest hangs from the flank
+                    const fallen = new THREE.Vector3();
+                    if (u > 0.5) {
+                        fallen.lerpVectors(P, A, (1 - u) * 1.1).setY(0.45);
+                        fallen.x += Math.sin(j * 12.9 + i) * 0.8;
+                        fallen.z += Math.cos(j * 7.3 + i) * 0.8;
+                    } else {
+                        fallen.copy(A).add(new THREE.Vector3(Math.cos(a) * 0.6, -u * 2 * Math.min(ay - 1, CHAIN_LINKS * 1.1), Math.sin(a) * 0.6));
+                    }
+                    p.lerp(fallen, snap);
+                }
+                // facing the next link (or the post), every other one turned a quarter
+                const nu = Math.min(1, u + 1 / CHAIN_LINKS);
+                prev.lerpVectors(A, P, nu);
+                prev.y -= sag * 4 * nu * (1 - nu);
+                d.subVectors(prev, p);
+                if (snap > 0.5) d.set(Math.cos(a + j), 0.05, Math.sin(a + j));
+                q.setFromUnitVectors(X, d.lengthSq() > 1e-6 ? d.normalize() : X);
+                roll.setFromAxisAngle(X, (j % 2) * Math.PI / 2);
+                q.multiply(roll);
+                m.compose(p, q, sc);
+                b.links.setMatrixAt(i * CHAIN_LINKS + j, m);
+            }
+        }
+        b.links.instanceMatrix.needsUpdate = true;
+        b.posts.instanceMatrix.needsUpdate = true;
+    }
+
+    /** Freeze the bosses and frost the glass: the adventure is dormant. */
+    setDormant(on) {
+        this.dormant = !!on;
+        for (const node of this.nodes.values()) if (node.t.T.body === 'glass') node.glass.material.color.setHex(this.dormant ? 0x9fc4ff : 0xcfd8e3);
+    }
+
+    /** A boss falls: chains shatter, a shockwave runs out across the floor, its neighbours rock. */
+    _defeat(node) {
+        const b = node.boss;
+        const at = node.group.position;
+        for (let i = 0; i < b.chainCount; i++) {
+            const a = ((i + 0.5) / b.chainCount) * Math.PI * 2;
+            for (let k = 0; k < 6; k++) this._spark(at.x + Math.cos(a) * b.R * 0.5, node.t.baseH + node.t.top * 0.35, at.z + Math.sin(a) * b.R * 0.5, 30);
+        }
+        const wave = new THREE.Mesh(this.shared.wave, new THREE.MeshBasicMaterial({ color: GOLD, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+        wave.position.set(at.x, 0.4, at.z);
+        wave.userData = { age: 0, life: 1.4, reach: ROW_Z * 3 };
+        this.fxGroup.add(wave);
+        (this.waves ??= []).push(wave);
+        for (const other of this.nodes.values()) {
+            const dist = other.group.position.distanceTo(at);
+            if (other !== node && dist < ROW_Z * 3) other.rock = Math.max(other.rock ?? 0, 1 - dist / (ROW_Z * 3));
+        }
+        node.flare = 1.6;
+    }
+
+    _spark(x, y, z, spread) {
+        const s = new THREE.Sprite(this.shared.spark.clone());
+        s.scale.setScalar(2.5 + Math.random() * 3);
+        s.position.set(x, y, z);
+        const a = Math.random() * Math.PI * 2, r = spread * (0.4 + Math.random());
+        s.userData = { v: new THREE.Vector3(Math.cos(a) * r, 20 + Math.random() * 40, Math.sin(a) * r), life: 0.8 + Math.random() * 0.8, age: 0 };
+        this.fxGroup.add(s);
+        this.sparks.push(s);
+    }
+
+    /** Animate a boss for one frame. */
+    _frameBoss(node, dt, k, look, fade) {
+        const b = node.boss, level = node.tier;
+        const frozen = this.dormant;
+        if (!frozen) b.spin += dt;
+        const awake = node.state === 'ready' || node.state === 'standby';
+        const done = node.state === 'done';
+        b.awaken = Math.max(0, b.awaken - dt * 0.8);
+        // the circle: faint while locked, bright awake, gold once defeated
+        const base = done ? 0.4 : awake ? (node.state === 'standby' ? 0.35 : 0.7) : 0.18;
+        const beat = frozen ? 0 : heartbeat(this.time + node.phase);
+        b.layers.forEach((L, i) => {
+            L.mesh.rotation.y = b.spin * L.speed;
+            L.mesh.material.opacity = Math.min(1, (base * (0.85 + 0.15 * beat) + b.awaken * 0.9) * fade);
+            L.mesh.material.color.setHex(done ? GOLD : b.tint);
+        });
+        b.shadow.material.opacity = (done ? 0.35 : 0.6) * fade;
+        // chains: taut once awake, slack while it waits; snapped ones fall
+        const wantTension = awake ? 1 : 0.3;
+        let moved = Math.abs(b.tension - wantTension) > 0.002;
+        b.tension += (wantTension - b.tension) * (b.awaken > 0 ? 1 - Math.exp(-dt * 14) : k * 0.4);
+        for (let i = 0; i < b.chainCount; i++) {
+            const want = i < b.snapped ? 1 : 0;
+            const cur = b.snap[i] ?? 0;
+            if (Math.abs(cur - want) > 0.002) { b.snap[i] = cur + (want - cur) * (1 - Math.exp(-dt * 5)); moved = true; }
+        }
+        if (moved || b.dirty) { this._layChains(node); b.dirty = false; }
+        // steam or embers, more while it's awake
+        const rate = frozen || done ? 0 : awake ? 1 : 0.2;
+        const pos = b.points.geometry.attributes.position, col = b.points.geometry.attributes.color;
+        const tint = new THREE.Color(level === 5 ? 0xff6a2a : 0xb8c0cc).multiplyScalar(fade);
+        const top = node.t.capTop;
+        b.motes.forEach((m, i) => {
+            m.age += frozen ? 0 : dt;
+            if (m.age >= m.life && Math.random() < rate * dt * 3) {
+                const a = Math.random() * Math.PI * 2, r = Math.random() * (level === 5 ? 6 : 3);
+                Object.assign(m, { age: 0, life: level === 5 ? 1.4 + Math.random() : 2.4 + Math.random() * 1.5,
+                    x: Math.cos(a) * r, y: top - 1, z: Math.sin(a) * r, vx: (Math.random() - 0.5) * 3, vy: level === 5 ? 9 + Math.random() * 8 : 4 + Math.random() * 3, vz: (Math.random() - 0.5) * 3 });
+            }
+            const alive = m.age < m.life;
+            if (alive && !frozen) { m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt; m.vx += Math.sin(this.time * 2 + i) * dt * 2; }
+            pos.setXYZ(i, m.x, m.y, m.z);
+            const f = alive ? Math.sin(Math.PI * (m.age / m.life)) * (level === 5 ? 1 : 0.35) : 0;
+            col.setXYZ(i, tint.r * f, tint.g * f, tint.b * f);
+        });
+        pos.needsUpdate = col.needsUpdate = true;
+        if (b.crown) b.crown.visible = done;
+        return beat;
+    }
+
     _glow(color, scale, opacity) {
         const s = new THREE.Sprite(new THREE.SpriteMaterial({
             map: this.shared.glow, color: new THREE.Color(color), transparent: true, opacity,
@@ -395,6 +701,12 @@ export class AlembicScene {
             node.labelPips.textContent = '◆'.repeat(info.difficulty);
             node.label.dataset.tier = String(info.difficulty);
             node.label.title = `${info.id} · ${info.title}`;
+            if (node.boss) {
+                const chains = Math.min(MAX_CHAINS, info.chains ?? (info.difficulty === 5 ? 4 : 0));
+                const snapped = Math.min(chains, info.chainsBroken ?? (info.state === 'done' ? chains : 0));
+                if (chains !== node.boss.chainCount) { node.boss.chainCount = chains; node.boss.dirty = true; }
+                node.boss.snapped = snapped;
+            }
             this._setState(node, info.standby ? 'standby' : info.state);
             node.standby = info.standby;
             node.targeted = targets.has(info.id) && info.state !== 'done';
@@ -500,9 +812,11 @@ export class AlembicScene {
 
         const node = {
             id: info.id, tier: info.difficulty, t, group, ring, glass, liquid, surface, clip, glow, halo, label, labelId, labelTitle, labelPips,
-            sand, spot, beam, pool, standby: false, targeted: false, spotOn: 0, sandOn: 0, dimmed: false, dim: 0,
-            target: new THREE.Vector3(x, 0, z), fill: 0, state: null, flare: 0, phase: Math.random() * Math.PI * 2,
+            sand, spot, beam, pool, cap, bands, standby: false, targeted: false, spotOn: 0, sandOn: 0, dimmed: false, dim: 0, rock: 0,
+            target: new THREE.Vector3(x, 0, z), fill: 0, state: null, flare: 0, phase: Math.random() * Math.PI * 2, boss: null,
         };
+        if (info.difficulty >= 4) this._addBoss(node);
+        if (this.dormant && T.body === 'glass') glassMat.color.setHex(0x9fc4ff);
         this.nodes.set(info.id, node);
         return node;
     }
@@ -511,8 +825,9 @@ export class AlembicScene {
         this.nodeGroup.remove(node.group);
         node.group.traverse((o) => {
             // shared geometries/materials stay; per-node materials go
-            if (o.material && ![this.shared.steel, this.shared.iron, this.shared.edgeLine].includes(o.material)) o.material.dispose();
+            if (o.material && ![this.shared.steel, this.shared.iron, this.shared.gold, this.shared.chain, this.shared.edgeLine].includes(o.material)) o.material.dispose();
         });
+        if (node.boss) { node.boss.points.geometry.dispose(); node.boss.links.dispose(); node.boss.posts.dispose(); }
         node.label.remove();
         this.nodes.delete(id);
         if (this.hoverId === id) this._setHover(null);
@@ -532,6 +847,7 @@ export class AlembicScene {
         this.shared.pipeTraced.emissive.copy(t);
         this.shared.packet.color.copy(d).lerp(new THREE.Color(0xffffff), 0.3);
         this.shared.spark.color.copy(this.shared.packet.color);
+        this._todo = t;
         for (const node of this.nodes.values()) {
             const state = node.state;
             node.state = null;
@@ -540,9 +856,19 @@ export class AlembicScene {
     }
 
     _setState(node, state, quiet = false) {
+        if (node.boss) node.boss.tint = (this._todo ?? new THREE.Color(ALLOY)).clone().lerp(new THREE.Color(CRIMSON), node.tier === 5 ? 0.6 : 0.15).getHex();
         if (node.state === state) return;
-        const wasDone = node.state === 'done';
+        const wasDone = node.state === 'done', was = node.state;
         node.state = state;
+        if (node.boss && !quiet) {
+            if (was === 'locked' && (state === 'ready' || state === 'standby')) node.boss.awaken = 1; // its way is clear
+            if (state === 'done' && was && !wasDone && node.fill > 0) this._defeat(node);
+        }
+        if (node.boss) { // a defeated boss stays gilded
+            const mat = state === 'done' ? this.shared.gold : this.shared.steel;
+            node.cap.material = mat;
+            for (const b of node.bands) b.material = mat;
+        }
         this.looks ??= looks(ALLOY, ANIMUS);
         const look = this.looks[state];
         node.look = look;
@@ -585,7 +911,7 @@ export class AlembicScene {
                     gaps.get(gap).add(key);
                     return key;
                 });
-                plans.push({ info, childId, way, keys });
+                plans.push({ info, child, childId, way, keys });
             }
         }
         const jogOf = (gap, key) => {
@@ -594,7 +920,7 @@ export class AlembicScene {
             const max = (LAYER_X / 2 - 20) / JOG;
             return THREE.MathUtils.clamp(list.indexOf(key) - (list.length - 1) / 2, -max, max) * JOG;
         };
-        for (const { info, childId, way, keys } of plans) {
+        for (const { info, child, childId, way, keys } of plans) {
             const lit = info.state === 'done';
             const traced = !!this.focus && this.focus.has(info.id) && this.focus.has(childId);
             const faded = !!this.focus && !traced;
@@ -609,6 +935,7 @@ export class AlembicScene {
             this.edgeGroup.add(...segs, ...joints, cone, packet);
             this.edges.push({
                 from: info.id, to: childId, way, jogs: keys.map((k, i) => jogOf(info.layer + i, k)),
+                width: (child?.difficulty ?? 3) >= 4 ? 1 + 0.35 * ((child?.difficulty ?? 3) - 3) : 1, // heavier into a boss
                 segs, joints, cone, packet, lit: lit && !faded, offset: Math.random(),
             });
         }
@@ -776,6 +1103,11 @@ export class AlembicScene {
         for (const node of this.nodes.values()) {
             const look = node.look ?? (this.looks ??= looks(ALLOY, ANIMUS)).locked;
             node.group.position.lerp(node.target, k);
+            if (node.rock > 0.001) { // a boss fell nearby
+                node.rock = Math.max(0, node.rock - dt * 0.9);
+                node.group.rotation.z = Math.sin(this.time * 17 + node.phase) * 0.07 * node.rock;
+                node.group.rotation.x = Math.cos(this.time * 13 + node.phase) * 0.05 * node.rock;
+            } else if (node.rock) { node.rock = 0; node.group.rotation.set(0, 0, 0); }
             const s = node.group.scale.x + (1 - node.group.scale.x) * k;
             node.group.scale.setScalar(s);
 
@@ -784,17 +1116,20 @@ export class AlembicScene {
             const level = this._level(node);
             node.clip.constant = level * node.group.scale.y; // world height (the group stands on the floor)
             const r = this._radiusAt(node.t.inner, level - node.t.baseH);
-            node.surface.position.y = level - 0.02;
+            const wobble = node.boss && !this.dormant ? Math.sin(this.time * 1.1 + node.phase) * 0.35 : 0; // heavy liquid sways
+            node.surface.position.y = level - 0.02 + wobble;
+            node.clip.constant += wobble * node.group.scale.y;
             node.surface.scale.set(r, 1, r);
             node.surface.visible = node.fill > 0.012 && r > 0.2;
             node.flare = Math.max(0, node.flare - dt * 0.9);
 
-            // ready pulses; standing by holds still (nothing for you to do but wait)
-            const pulsing = node.state === 'ready';
-            const pulse = pulsing ? 0.5 + 0.5 * Math.sin(this.time * 3 + node.phase) : 1;
+            // ready pulses (a boss throbs like a heart); standing by holds still (nothing for you to do but wait)
+            const fade = 1 - 0.75 * node.dim;
+            const beat = node.boss ? this._frameBoss(node, dt, k, look, fade) : 0;
+            const pulsing = node.state === 'ready' && !this.dormant;
+            const pulse = pulsing ? (node.boss ? beat : 0.5 + 0.5 * Math.sin(this.time * 3 + node.phase)) : 1;
             const held = node.state === 'standby';
             // capped: past ~1.1 the red channel clips and the hue drifts toward yellow-white
-            const fade = 1 - 0.75 * node.dim;
             node.liquid.material.emissiveIntensity = Math.min(1.1, look.emissive * (pulsing ? 0.6 + 0.4 * pulse : 1) + node.flare * 0.3) * fade;
             node.surface.material.emissiveIntensity = node.liquid.material.emissiveIntensity;
             node.glow.material.opacity = (look.glow * (pulsing ? 0.45 + 0.55 * pulse : 1) + node.flare * 0.8) * fade;
@@ -858,9 +1193,9 @@ export class AlembicScene {
                 total += len;
                 seg.visible = len > 0.01;
                 seg.position.addVectors(p, q).multiplyScalar(0.5);
-                seg.scale.set(1, 1, len);
+                seg.scale.set(e.width, e.width, len);
                 seg.lookAt(q);
-                if (i > 0 && e.joints[i - 1] && this.pipeStyle === 'square') { e.joints[i - 1].visible = true; e.joints[i - 1].position.copy(p); }
+                if (i > 0 && e.joints[i - 1] && this.pipeStyle === 'square') { e.joints[i - 1].visible = true; e.joints[i - 1].position.copy(p); e.joints[i - 1].scale.setScalar(e.width); }
             }
             const end = path[runs], before = path[runs - 1];
             dir.subVectors(end, before).normalize();
@@ -890,6 +1225,15 @@ export class AlembicScene {
                 s.material.dispose();
                 this.sparks.splice(i, 1);
             }
+        }
+
+        for (let i = (this.waves ?? []).length - 1; i >= 0; i--) {
+            const w = this.waves[i], u = w.userData;
+            u.age += dt;
+            const p = u.age / u.life;
+            w.scale.setScalar(2 + u.reach * (1 - (1 - p) ** 2));
+            w.material.opacity = 0.9 * (1 - p);
+            if (p >= 1) { this.fxGroup.remove(w); w.material.dispose(); this.waves.splice(i, 1); }
         }
 
         this.renderer.render(this.scene, this.camera);
@@ -986,6 +1330,8 @@ export class AlembicScene {
             for (const g of [t.base, t.ring, t.glass, t.glassEdges, t.liquid, t.cap, ...t.bands]) g?.dispose();
         }
         this._slits?.dispose();
+        for (const list of this._circles?.values() ?? []) for (const t of list) t.dispose();
+        for (const g of this.shared.crown ?? []) g.dispose?.();
         this.renderer.dispose();
         this.container.remove();
     }
