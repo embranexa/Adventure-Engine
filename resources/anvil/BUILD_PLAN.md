@@ -28,6 +28,28 @@ and merge.
 - Dimming the vessels near a boss.
 - A partial-progress fill for single big quests.
 
+## 6. Upgrades (2026-12-07, branch `anvil-floors`)
+
+- **Group halls.** An open group stands in a rounded rectangle like a Signal Chain zone: a double
+  rule round the edge, a faint rhombille (little cubes) tessellation, a low wall of light, and a
+  plaque in the near floor with its title and chain count. The plaque picks the group (click:
+  select; double-click: close). No magic circle, and the old HTML title is gone. Floor and wall are
+  drawn from uniforms (`ARENA_*` shaders), so a hall resizes without stretching.
+- **Verb glyphs.** Each quest's verb stands on its cap as a small gilt-wire picture, turned to the
+  camera, glowing in its vessel's light (gold when done). Defined in `frontend/js/lib/verbGlyphs.js`:
+  Acquire cart, Research magnifier, Design drafting compass, Prototype wireframe cube, Deploy
+  rocket, Publish megaphone, Resolve key, Upgrade chevrons; and the user's own Collect tray,
+  Configure cog, Validate tick, Assemble jigsaw piece, Fabricate hammer, Install plug. A verb with
+  no picture yet gets an alchemical spare (in the order of the verb list). To add a picture: a
+  stroke list in GLYPH and a line in VERB_GLYPHS.
+- **Halls don't overlap.** After layout, roadmap.js moves each open group's floor down as one
+  block until no floor overlaps another floor or a quest. A chain's extent counts its floors, and a
+  hall reaches 0.45 of a step sideways, so halls in neighbouring steps keep a gap. Checked in
+  check_roadmap.mjs.
+- **Group spotlight.** A closed group takes the spotlight when any unfinished member is a target.
+- Verified by screenshots on a copy of the database. Click flows on the plaque not tried in a
+  real browser.
+
 ## 1. Stable layout
 
 Problem: `tidy()` in `frontend/js/lib/roadmap.js` lays everything out from scratch on every edit.

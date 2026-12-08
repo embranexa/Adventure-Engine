@@ -88,5 +88,26 @@ const second = R.analyze(edited, { previous: first.slots });
 const moved = [...first.slots].filter(([id, s]) => Math.abs(second.slots.get(id) - s) > 0.3).length;
 check(moved <= 3, `adding one quest moved ${moved} of 14`);
 
+// open groups' floors overlap neither one another nor other quests (side by side and in sequence)
+const halls = { actions: [{ id: 'S', title: 'Start' }], edges: [], done: [] };
+for (const g of ['G1', 'G2', 'G3', 'G4']) {
+    halls.actions.push({ id: g, title: g, difficulty: 5 });
+    for (let i = 0; i < 3; i++) halls.actions.push({ id: `${g}m${i}`, title: `${g} ${i}`, group: g, difficulty: 1 });
+    halls.edges.push([`${g}m0`, `${g}m1`]);
+}
+halls.edges.push(['S', 'G1'], ['S', 'G2'], ['S', 'G3'], ['G1', 'G4'], ['S', 'G4']);
+for (let i = 0; i < 4; i++) halls.actions.push({ id: `X${i}`, title: `x${i}` }), halls.edges.push(['S', `X${i}`]);
+const allOpen = new Set(['G1', 'G2', 'G3', 'G4']);
+for (const [name, h] of [['fresh', R.analyze(halls, { open: allOpen })], ['from a layout', R.analyze(halls, { open: allOpen, previous: R.analyze(halls).slots })]]) {
+    const shares = (p, q) => p.l0 <= q.l1 && q.l0 <= p.l1;
+    for (const p of h.arenas) for (const q of h.arenas) {
+        if (p.id < q.id && shares(p, q)) check(p.hi <= q.lo || q.hi <= p.lo, `${name}: floors of ${p.id} and ${q.id} overlap`);
+    }
+    for (const p of h.arenas) for (const n of h.visible) {
+        if (n.group === p.id || n.layer < p.l0 || n.layer > p.l1) continue;
+        check(n.slot <= p.lo || n.slot >= p.hi, `${name}: ${n.id} stands on ${p.id}'s floor`);
+    }
+}
+
 console.log(failures ? `${failures} failure(s)` : 'all roadmap checks pass');
 process.exit(failures ? 1 : 0);

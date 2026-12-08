@@ -24,7 +24,10 @@
  *   rock, and it stays gilded (gold cap; a crown on an Aludel) as a trophy.
  *   dormant (setDormant): circles stop, nothing rises, the glass frosts.
  *   groups (a decomposed boss): closed, it fills with its members' progress, one chain per
- *   member; opened, its members stand on an elliptical magic circle (the arena) with its title.
+ *   member; opened, its members stand in a hall like a Signal Chain zone (a rounded-rectangle
+ *   floor, tessellated, walled in light) with its title on a plaque in the floor.
+ *   verbs: each quest's verb stands on its vessel as a small gilt-wire picture of it
+ *   (verbGlyphs.js), turned to the camera.
  *
  *   Pipes run square (out of a still, along its step, a jog across between steps, on into the
  *   next) or as splines (an S-curve between steps, level where it meets a still): setPipeStyle.
@@ -42,6 +45,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { splitTitle } from './quests.js';
+import { GLYPH, glyphOf } from './verbGlyphs.js';
 import { deferredResize, isResizing, viewOf } from './resizing.js';
 
 const LAYER_X = 74;       // spacing between steps (left to right)
@@ -55,6 +59,69 @@ const SPOT_R = 15;                        // its pool on the floor
 const JOG = 5;                            // spacing between pipes that jog across in the same gap
 const PIPE_Y = 2.2;
 const CURVE = 12;                         // a spline's runs per gap
+
+// An open group's hall (see _syncArenas): a rounded rectangle, like a Signal Chain zone.
+const ARENA_R = 20;                       // its corners' radius
+const ARENA_WALL_H = 12;                  // its wall of light (low: the vessels stay in view)
+const PLAQUE_W = 100, PLAQUE_H = 20;      // the title plaque, set in the floor
+const ARENA_SDF = /* glsl */ `
+    uniform vec2 uHalf; uniform float uR; uniform vec3 uColor; uniform float uOpacity; uniform float uH; uniform vec4 uPlaque;
+    float radius() { return min(uR, min(uHalf.x, uHalf.y)); }
+    float sdRound(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }`;
+// the floor plane spans the hall plus a margin (so the outer rule isn't cut); its uv is turned into hall space
+const ARENA_FLOOR_VERT = /* glsl */ `
+    uniform vec2 uHalf; varying vec2 vP;
+    void main() {
+        vec2 h = uHalf + 2.0;
+        vec3 p = vec3(position.x * h.x * 2.0, position.y, position.z * h.y * 2.0);
+        vP = p.xz;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+    }`;
+const ARENA_FLOOR_FRAG = /* glsl */ `${ARENA_SDF}
+    varying vec2 vP;
+    float rule(float d, float w) { float aa = fwidth(d); return 1.0 - smoothstep(w - aa, w + aa, abs(d)); }
+    // the tessellation: hexagons, each split into three rhombi (a field of little cubes)
+    const vec2 HS = vec2(1.0, 1.7320508);
+    vec2 hexCell(vec2 u) {
+        vec4 c = floor(vec4(u, u - vec2(0.5, 1.0)) / HS.xyxy) + 0.5;
+        vec2 a = u - c.xy * HS, b = u - (c.zw + 0.5) * HS;
+        return dot(a, a) < dot(b, b) ? a : b;
+    }
+    float spoke(vec2 p, vec2 dir) { return length(p - dir * clamp(dot(p, dir), 0.0, 0.5774)); }
+    void main() {
+        float d = sdRound(vP, uHalf, radius());
+        if (d > 1.5) discard;
+        float edge = rule(d, 0.55) * 0.95 + rule(d + 2.8, 0.25) * 0.5;      // the double rule round the hall
+        vec2 h = hexCell(vP / 9.0);
+        vec2 q = abs(h);
+        float rim = 0.5 - max(dot(q, HS * 0.5), q.x);                        // 0 on the hexagon's edge
+        float sp = min(spoke(h, vec2(0.0, 1.0)), min(spoke(h, vec2(-0.866, -0.5)), spoke(h, vec2(0.866, -0.5))));
+        float line = min(rim, sp);
+        float aa = fwidth(line);
+        float tile = 1.0 - smoothstep(0.028 - aa, 0.028 + aa, line);
+        tile *= smoothstep(-2.5, -7.0, d);                                   // stops short of the rule
+        vec2 pq = abs(vP - uPlaque.xy) - uPlaque.zw;                         // and around the plaque
+        tile *= smoothstep(0.0, 3.0, max(pq.x, pq.y));
+        float a = (edge + tile * 0.3 + 0.04 * step(d, 0.0)) * uOpacity;
+        vec3 c = uColor * (1.0 + tile * 0.6);                              // the tiles a touch brighter than the tint
+        gl_FragColor = vec4(c * a, a);
+    }`;
+// the wall: a ribbon round the four corner arcs (aCorner: which corner, aAng: the angle on its arc)
+const ARENA_WALL_VERT = /* glsl */ `${ARENA_SDF}
+    attribute vec2 aCorner; attribute float aAng; varying float vY;
+    void main() {
+        float r = radius();
+        vec3 p = vec3(aCorner.x * (uHalf.x - r) + r * cos(aAng), position.y * uH, aCorner.y * (uHalf.y - r) + r * sin(aAng));
+        vY = position.y;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+    }`;
+const ARENA_WALL_FRAG = /* glsl */ `${ARENA_SDF}
+    varying float vY;
+    void main() {
+        float a = 0.04 + pow(1.0 - vY, 2.0) * 0.2 + exp(-vY * 18.0) * 0.35;  // as the Signal Chain's zone walls
+        a *= smoothstep(1.0, 0.55, vY) * uOpacity * 1.8;
+        gl_FragColor = vec4(uColor * a, a);
+    }`;
 
 /**
  * The vessels, by difficulty. profile: (radius, height) pairs from the glass's foot up, turned on
@@ -95,6 +162,9 @@ const GOLD = 0xe8c35a;
 const CHAIN_LINKS = 12;
 const MAX_CHAINS = 10;
 const PARTICLES = { 4: 10, 5: 18 };       // steam / embers per boss
+
+const SIGIL_R = 4.4;                      // a glyph's half height (world units)
+const SIGIL_WIRE = 0.1;                   // its wire's radius, in glyph units
 
 /** A heartbeat (lub-dub) in 0..1, period 1.5 s. */
 function heartbeat(t) {
@@ -140,6 +210,25 @@ function el(tag, cls, text) {
     if (cls) n.className = cls;
     if (text !== undefined) n.textContent = text; // titles are never parsed as HTML
     return n;
+}
+
+/** One geometry from several (positions and normals; the parts are disposed). */
+function mergeParts(parts) {
+    const flat = parts.map((g) => { const n = g.index ? g.toNonIndexed() : g; if (n !== g) g.dispose(); return n; });
+    const count = flat.reduce((sum, g) => sum + g.attributes.position.count, 0);
+    const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3);
+    let at = 0;
+    for (const g of flat) {
+        pos.set(g.attributes.position.array, at);
+        nor.set(g.attributes.normal.array, at);
+        at += g.attributes.position.array.length;
+        g.dispose();
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    out.computeBoundingSphere();
+    return out;
 }
 
 export class AlembicScene {
@@ -253,7 +342,43 @@ export class AlembicScene {
         const pool = new THREE.CircleGeometry(SPOT_R * 1.5, 32);
         pool.rotateX(-Math.PI / 2);
 
+        // an open group's hall: its floor (scaled in its shader), its wall ribbon, the plaque and its glow
+        const arenaFloor = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+        const arenaWall = (() => {
+            const pos = [], corner = [], ang = [], index = [], N = 10;
+            [[1, 1], [-1, 1], [-1, -1], [1, -1]].forEach(([sx, sz], c) => {
+                for (let i = 0; i <= N; i++) {
+                    const a = ((c + i / N) * Math.PI) / 2;
+                    for (const y of [0, 1]) { pos.push(0, y, 0); corner.push(sx, sz); ang.push(a); }
+                }
+            });
+            const n = pos.length / 6; // posts round the ribbon (two vertices each)
+            for (let i = 0; i < n; i++) {
+                const j = (i + 1) % n;
+                index.push(i * 2, j * 2, i * 2 + 1, j * 2, j * 2 + 1, i * 2 + 1);
+            }
+            const g = new THREE.BufferGeometry();
+            g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+            g.setAttribute('aCorner', new THREE.Float32BufferAttribute(corner, 2));
+            g.setAttribute('aAng', new THREE.Float32BufferAttribute(ang, 1));
+            g.setIndex(index);
+            return g;
+        })();
+        const plaque = new THREE.PlaneGeometry(PLAQUE_W, PLAQUE_H).rotateX(-Math.PI / 2);
+        const plaqueHalo = new THREE.PlaneGeometry(PLAQUE_W * 1.35, PLAQUE_H * 2.4).rotateX(-Math.PI / 2);
+        const haloTex = (() => { // a blurred rounded bar, brightest in the middle
+            const cv = document.createElement('canvas');
+            cv.width = 256; cv.height = 96;
+            const hg = cv.getContext('2d');
+            hg.filter = 'blur(14px)'; hg.fillStyle = '#fff';
+            hg.beginPath(); hg.roundRect(34, 30, 188, 36, 18); hg.fill();
+            const t = new THREE.CanvasTexture(cv);
+            t.colorSpace = THREE.SRGBColorSpace;
+            return t;
+        })();
+
         return {
+            arenaFloor, arenaWall, plaque, plaqueHalo, haloTex,
             glow,
             pipe,
             cone,
@@ -636,62 +761,107 @@ export class AlembicScene {
         return beat;
     }
 
-    /** Open groups' arenas: an elliptical magic circle under the members, titled. */
+    /**
+     * Open groups' arenas, built like a Signal Chain zone: a rounded-rectangle floor with a double
+     * rule round its edge and a faint tessellation inside, a low wall of light along that edge, and
+     * a plaque with its title set into the near side (click: select the group; double-click: close
+     * it). Floor and wall are drawn from uniforms, so the hall can grow or shrink without stretching.
+     */
     _syncArenas(analysis) {
         const want = new Map((analysis.arenas ?? []).map((a) => [a.id, a]));
         for (const [id, ar] of this.arenas) {
             if (want.has(id)) continue;
             this.fxGroup.remove(ar.group);
-            for (const m of ar.meshes) { m.material.map.dispose(); m.material.dispose(); }
-            ar.label.remove();
+            for (const m of [ar.floor, ar.wall, ar.plaque, ar.halo]) m.material.dispose();
+            ar.plaque.material.map.dispose();
             this.arenas.delete(id);
         }
         for (const [id, a] of want) {
             const info = analysis.byId.get(id);
             let ar = this.arenas.get(id);
             if (!ar) {
+                const S = this.shared;
                 const group = new THREE.Group();
-                const meshes = this._circleTextures(info?.difficulty === 5 ? 5 : 4).slice(0, 2).map((tex, i) => {
-                    const map = tex.clone();
-                    map.center.set(0.5, 0.5);
-                    map.needsUpdate = true;
-                    const m = new THREE.Mesh(this.shared.plane, new THREE.MeshBasicMaterial({ map, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
-                    m.position.y = 0.12 + i * 0.04;
-                    group.add(m);
-                    return m;
-                });
-                const label = el('div', 'alm-arena');
-                label.addEventListener('click', (e) => { e.stopPropagation(); this.onSelect(id); });
-                label.addEventListener('dblclick', (e) => { e.stopPropagation(); this.onActivate(id); });
-                this.labels.appendChild(label);
+                const half = new THREE.Vector2(10, 10);
+                const color = new THREE.Color(ALLOY);
+                const uniforms = { uHalf: { value: half }, uR: { value: ARENA_R }, uColor: { value: color }, uOpacity: { value: 0 }, uH: { value: ARENA_WALL_H }, uPlaque: { value: new THREE.Vector4() } };
+                const floor = new THREE.Mesh(S.arenaFloor, new THREE.ShaderMaterial({ uniforms, vertexShader: ARENA_FLOOR_VERT, fragmentShader: ARENA_FLOOR_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+                floor.position.y = 0.1;
+                floor.frustumCulled = false; // sized by its shader: its own bounds are a unit square at the centre
+                const wall = new THREE.Mesh(S.arenaWall, new THREE.ShaderMaterial({ uniforms, vertexShader: ARENA_WALL_VERT, fragmentShader: ARENA_WALL_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+                wall.frustumCulled = false; // placed by its shader
+                const halo = new THREE.Mesh(S.plaqueHalo, new THREE.MeshBasicMaterial({ map: S.haloTex, color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+                halo.position.y = 0.2;
+                const canvas = document.createElement('canvas');
+                canvas.width = 1024; canvas.height = 204;
+                const map = new THREE.CanvasTexture(canvas);
+                map.colorSpace = THREE.SRGBColorSpace;
+                map.anisotropy = 8;
+                const plaque = new THREE.Mesh(S.plaque, new THREE.MeshBasicMaterial({ map, color: color.clone(), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+                plaque.position.y = 0.3;
+                plaque.userData.id = id; // picked like a vessel (see _pick)
+                group.add(floor, wall, halo, plaque);
                 this.fxGroup.add(group);
-                ar = { group, meshes, label, on: 0, spin: 0, centre: null, size: null };
+                ar = { id, group, floor, wall, halo, plaque, canvas, uniforms, half, want: new THREE.Vector2(), on: 0, text: null, placed: false };
                 this.arenas.set(id, ar);
             }
             const centre = new THREE.Vector3(((a.l0 + a.l1) / 2) * LAYER_X, 0, ((a.lo + a.hi) / 2) * ROW_Z);
-            const size = new THREE.Vector3(((a.l1 - a.l0) / 2 + 0.55) * LAYER_X, 1, ((a.hi - a.lo) / 2) * ROW_Z);
-            if (!ar.centre) { ar.group.position.copy(centre); ar.group.scale.copy(size).multiplyScalar(0.2); }
+            ar.want.set(((a.l1 - a.l0) / 2 + 0.45) * LAYER_X, ((a.hi - a.lo) / 2) * ROW_Z);
+            if (!ar.placed) { ar.group.position.copy(centre); ar.half.copy(ar.want).multiplyScalar(0.3); ar.placed = true; }
             ar.centre = centre;
-            ar.size = size;
             ar.done = info?.state === 'done';
             ar.tint = (this._todo ?? new THREE.Color(ALLOY)).clone().lerp(new THREE.Color(CRIMSON), info?.difficulty === 5 ? 0.6 : 0.15).getHex();
-            ar.label.textContent = `${id} · ${info?.title ?? ''} · ${info?.chainsBroken ?? 0}/${info?.chains ?? 0}`;
-            ar.label.title = 'Click: select the group · double-click: close it';
-            ar.label.classList.toggle('selected', id === this.selectedId);
+            const text = `${id} \u00b7 ${info?.title ?? ''} \u00b7 ${info?.chainsBroken ?? 0}/${info?.chains ?? 0}`;
+            if (text !== ar.text) {
+                ar.text = text;
+                this._drawPlaque(ar.canvas, text);
+                ar.plaque.material.map.needsUpdate = true;
+                document.fonts?.ready.then(() => { // drawn again in the display font, once it's in
+                    if (ar.text !== text || !this.arenas.has(id)) return;
+                    this._drawPlaque(ar.canvas, text);
+                    ar.plaque.material.map.needsUpdate = true;
+                });
+            }
         }
+    }
+
+    /** A group's plaque: its title in a double rounded frame, white (tinted by the material). */
+    _drawPlaque(canvas, text) {
+        const g = canvas.getContext('2d'), W = canvas.width, H = canvas.height;
+        g.clearRect(0, 0, W, H);
+        g.strokeStyle = g.fillStyle = '#fff';
+        g.lineWidth = 4; g.beginPath(); g.roundRect(6, 6, W - 12, H - 12, 22); g.stroke();
+        g.lineWidth = 1.8; g.beginPath(); g.roundRect(22, 22, W - 44, H - 44, 12); g.stroke();
+        for (const x of [70, W - 70]) { // a small diamond each end
+            g.beginPath(); g.moveTo(x, H / 2 - 16); g.lineTo(x + 12, H / 2); g.lineTo(x, H / 2 + 16); g.lineTo(x - 12, H / 2); g.closePath(); g.fill();
+        }
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        const label = text.toUpperCase();
+        let size = 84;
+        const fit = () => { g.font = `600 ${size}px "Saira Condensed", "Arial Narrow", sans-serif`; g.letterSpacing = `${Math.round(size * 0.18)}px`; return g.measureText(label).width; };
+        while (size > 30 && fit() > W - 220) size -= 4;
+        g.fillText(label, W / 2, H / 2 + 4, W - 200);
     }
 
     _frameArenas(dt, k) {
         for (const ar of this.arenas.values()) {
             ar.group.position.lerp(ar.centre, k);
-            ar.group.scale.lerp(ar.size, k);
+            ar.half.lerp(ar.want, k);
             ar.on += (1 - ar.on) * k * 0.5;
-            if (!this.dormant) ar.spin += dt;
-            ar.meshes.forEach((m, i) => {
-                m.material.map.rotation = ar.spin * (i ? -0.05 : 0.03);
-                m.material.opacity = ar.on * (i ? 0.3 : 0.55);
-                m.material.color.setHex(ar.done ? GOLD : ar.tint);
-            });
+            const tint = ar.done ? GOLD : ar.tint;
+            ar.uniforms.uColor.value.setHex(tint);
+            ar.uniforms.uOpacity.value = ar.on;
+            // the plaque lies just inside the near edge (toward the camera), shrunk to fit a narrow hall
+            const fit = Math.min(1, (ar.half.x * 2 - 14) / PLAQUE_W);
+            const pz = ar.half.y - PLAQUE_H * fit / 2 - 5;
+            ar.plaque.position.z = ar.halo.position.z = pz;
+            ar.plaque.scale.setScalar(fit);
+            ar.halo.scale.setScalar(fit);
+            ar.uniforms.uPlaque.value.set(0, pz, (PLAQUE_W / 2) * fit + 3, (PLAQUE_H / 2) * fit + 3);
+            const lit = ar.id === this.selectedId ? 1 : ar.id === this.hoverId ? 0.6 : 0;
+            ar.plaque.material.color.setHex(tint).multiplyScalar(1.3 + lit * 0.5);
+            ar.plaque.material.opacity = ar.on * 0.95;
+            ar.halo.material.opacity = ar.on * (0.3 + lit * 0.25);
         }
     }
 
@@ -761,6 +931,8 @@ export class AlembicScene {
             node.labelId.textContent = verb ? `${info.id} · ${verb}` : info.id;
             node.labelTitle.textContent = subject || verb;
             node.label.classList.toggle('noverb', !verb);
+            const glyph = verb ? glyphOf(verb) : null; // follows your verb list too
+            if (glyph !== node.glyph) this._setSigil(node, glyph);
             node.labelPips.textContent = '◆'.repeat(info.difficulty) + (info.members?.length ? `  ${info.chainsBroken}/${info.chains}` : '');
             node.fillWant = info.members?.length ? (info.state === 'done' ? 1 : info.state === 'locked' ? 0.05 : 0.08 + 0.84 * info.progress) : null;
             node.label.classList.toggle('group', !!info.members?.length);
@@ -774,7 +946,9 @@ export class AlembicScene {
             }
             this._setState(node, info.standby ? 'standby' : info.state);
             node.standby = info.standby;
-            node.targeted = targets.has(info.id) && info.state !== 'done';
+            // a closed group takes the spotlight of any member that's a target
+            const aimed = targets.has(info.id) || (info.members ?? []).some((m) => targets.has(m) && analysis.byId.get(m)?.state !== 'done');
+            node.targeted = aimed && info.state !== 'done';
             node.label.dataset.target = node.targeted ? '1' : '';
             node.label.title = `${info.id} · ${info.title}${info.standby ? ' · standing by' : ''}${node.targeted ? ' · target' : ''}`;
             node.dimmed = !!this.focus && !this.focus.has(info.id);
@@ -887,6 +1061,62 @@ export class AlembicScene {
         return node;
     }
 
+    /** A glyph's wire, built once (see GLYPH). */
+    _sigilGeometry(name) {
+        this._sigils ??= new Map();
+        if (this._sigils.has(name)) return this._sigils.get(name);
+        const arc = (cx, cy, r, a0, a1) => {
+            const n = Math.max(6, Math.round((Math.abs(a1 - a0) / (Math.PI * 2)) * 32));
+            return Array.from({ length: n + 1 }, (_, i) => { const a = a0 + ((a1 - a0) * i) / n; return [cx + Math.cos(a) * r, cy + Math.sin(a) * r]; });
+        };
+        /** @type {{ pts: number[][], corners: boolean }[]} */
+        const strokes = [];
+        const dots = [];
+        for (const [kind, ...v] of GLYPH[name]) {
+            if (kind === 'l') strokes.push({ pts: [[v[0], v[1]], [v[2], v[3]]], corners: true });
+            else if (kind === 'p') { const [closed, ...pts] = v; strokes.push({ pts: closed ? [...pts, pts[0]] : pts, corners: true }); }
+            else if (kind === 'a') strokes.push({ pts: arc(...v), corners: false });
+            else if (kind === 'c') strokes.push({ pts: arc(v[0], v[1], v[2], 0, Math.PI * 2), corners: false });
+            else if (kind === 'd') dots.push(v);
+        }
+        const w = SIGIL_WIRE, up = new THREE.Vector3(0, 1, 0), m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+        const parts = [];
+        for (const { pts, corners } of strokes) {
+            pts.forEach(([x, y], i) => {
+                // round joints where a stroke turns, and at its ends; an arc is smooth enough without
+                if (corners || i === 0 || i === pts.length - 1) parts.push(new THREE.SphereGeometry(w, 8, 6).translate(x, y, 0));
+                if (!i) return;
+                const a = new THREE.Vector3(pts[i - 1][0], pts[i - 1][1], 0), b = new THREE.Vector3(x, y, 0);
+                q.setFromUnitVectors(up, b.clone().sub(a).normalize());
+                m.compose(a.clone().add(b).multiplyScalar(0.5), q, one);
+                parts.push(new THREE.CylinderGeometry(w, w, a.distanceTo(b), 8, 1, true).applyMatrix4(m));
+            });
+        }
+        for (const [x, y] of dots) parts.push(new THREE.SphereGeometry(w * 2.4, 12, 8).translate(x, y, 0));
+        const geo = mergeParts(parts).scale(SIGIL_R, SIGIL_R, SIGIL_R);
+        this._sigils.set(name, geo);
+        return geo;
+    }
+
+    /** Stand a glyph (GLYPH's name) on the vessel; null takes it away. */
+    _setSigil(node, glyph) {
+        node.glyph = glyph;
+        if (node.sigil) { node.group.remove(node.sigil); node.sigil.material.dispose(); node.sigil = null; }
+        if (!glyph) return;
+        const mat = new THREE.MeshStandardMaterial({ color: 0xc9992e, metalness: 0.9, roughness: 0.3, emissive: this._sigilTint(node), emissiveIntensity: 0.5 });
+        const sigil = new THREE.Mesh(this._sigilGeometry(glyph), mat);
+        node.sigilY = node.t.capTop + SIGIL_R + (node.tier === 5 ? 5.5 : 1.4); // an Aludel's crown sits under it
+        sigil.position.y = node.sigilY;
+        sigil.userData.id = node.id;
+        node.group.add(sigil);
+        node.sigil = sigil;
+    }
+
+    /** A glyph glows in its vessel's light; gold once the quest is done. */
+    _sigilTint(node) {
+        return node.state === 'done' ? GOLD : node.look?.light ?? ALLOY;
+    }
+
     _removeNode(id, node) {
         this.nodeGroup.remove(node.group);
         node.group.traverse((o) => {
@@ -944,6 +1174,7 @@ export class AlembicScene {
         }
         node.glow.material.color.setHex(look.light);
         node.ring.material.color.setHex(look.ring);
+        node.sigil?.material.emissive.setHex(this._sigilTint(node));
         if (node.t.T.body === 'glass') node.glass.material.opacity = state === 'locked' || state === 'standby' ? 0.06 : 0.12;
         node.label.dataset.state = state;
         if (state === 'done' && !wasDone && !quiet && node.fill > 0) node.flare = 1; // just completed: flare
@@ -1108,7 +1339,8 @@ export class AlembicScene {
         const rect = this.renderer.domElement.getBoundingClientRect();
         this._ndc.set(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1);
         this.raycaster.setFromCamera(this._ndc, this.camera);
-        const hit = this.raycaster.intersectObjects(this.nodeGroup.children, true).find((h) => h.object.userData.id);
+        const plaques = [...this.arenas.values()].map((ar) => ar.plaque); // an open group's title plaque picks the group
+        const hit = this.raycaster.intersectObjects([...this.nodeGroup.children, ...plaques], true).find((h) => h.object.userData.id);
         return hit ? hit.object.userData.id : null;
     }
 
@@ -1166,6 +1398,8 @@ export class AlembicScene {
         const k = 1 - Math.exp(-dt * 8);
         this.controls.update();
 
+        // glyphs turn to face the camera (it's orthographic: one heading for all)
+        const az = Math.atan2(this.camera.position.x - this.controls.target.x, this.camera.position.z - this.controls.target.z);
         for (const node of this.nodes.values()) {
             const look = node.look ?? (this.looks ??= looks(ALLOY, ANIMUS)).locked;
             node.group.position.lerp(node.target, k);
@@ -1225,6 +1459,12 @@ export class AlembicScene {
                 node.beam.material.uniforms.opacity.value = node.spotOn * (0.85 + 0.15 * breathe) * lift;
                 node.beam.material.uniforms.time.value = this.time + node.phase;
                 node.pool.material.opacity = node.spotOn * (0.5 + 0.12 * breathe) * lift;
+            }
+            if (node.sigil) { // the verb's glyph: bobs a little, glows with its vessel
+                node.sigil.rotation.y = az;
+                node.sigil.position.y = node.sigilY + (this.dormant ? 0 : Math.sin(this.time * 1.3 + node.phase) * 0.35);
+                const glow = { locked: 0.15, standby: 0.25 }[node.state] ?? 0.55;
+                node.sigil.material.emissiveIntensity = (glow + node.flare * 0.6) * lift;
             }
             const size = Math.cbrt(node.t.T.vol);
             node.glow.scale.setScalar((34 + node.flare * 30) * size);
@@ -1328,7 +1568,7 @@ export class AlembicScene {
         const shown = [];
         for (const node of this.nodes.values()) {
             this._v.copy(node.group.position);
-            this._v.y = node.t.capTop + 9;
+            this._v.y = node.sigil ? node.sigilY + SIGIL_R + 4 : node.t.capTop + 9; // above the glyph
             this._v.project(this.camera);
             const off = this._v.z > 1 || Math.abs(this._v.x) > 1.2 || Math.abs(this._v.y) > 1.2;
             node.label.style.display = off ? 'none' : '';
@@ -1341,15 +1581,6 @@ export class AlembicScene {
             shown.push({ node, x, y, z: this._v.z });
         }
         this._declutter(shown);
-        for (const ar of this.arenas.values()) { // an arena's title just past its far edge, kept in view
-            this._v.set(ar.group.position.x, 1, ar.group.position.z - ar.group.scale.z * 1.02);
-            this._v.project(this.camera);
-            const half = (ar.label.offsetWidth || 160) / 2 + 8;
-            const x = THREE.MathUtils.clamp((this._v.x * 0.5 + 0.5) * w, half, Math.max(half, w - half));
-            const y = THREE.MathUtils.clamp((-this._v.y * 0.5 + 0.5) * h, 60, Math.max(60, h - 160));
-            ar.label.style.display = this._v.z > 1 ? 'none' : '';
-            ar.label.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
-        }
     }
 
     /**
@@ -1407,8 +1638,9 @@ export class AlembicScene {
             for (const g of [t.base, t.ring, t.glass, t.glassEdges, t.liquid, t.cap, ...t.bands]) g?.dispose();
         }
         this._slits?.dispose();
+        for (const g of this._sigils?.values() ?? []) g.dispose();
         for (const list of this._circles?.values() ?? []) for (const t of list) t.dispose();
-        for (const ar of this.arenas.values()) for (const m of ar.meshes) m.material.map.dispose();
+        for (const ar of this.arenas.values()) ar.plaque.material.map.dispose();
         for (const g of this.shared.crown ?? []) g.dispose?.();
         this.renderer.dispose();
         this.container.remove();
