@@ -17,10 +17,15 @@ export const allVerbs = (kind, own) => [...VERBS[kind], ...own].sort((a, b) => a
 
 /** kind -> lower case -> the verb as written @type {Record<VerbKind, Map<string, string>>} */
 const known = { quest: new Map(), buff: new Map() };
+/** kind -> your own verbs, in the order you made them @type {Record<VerbKind, string[]>} */
+const ownList = { quest: [], buff: [] };
 /** Kept current by the store. @param {VerbKind} kind @param {string[]} own */
 export function setOwnVerbs(kind, own) {
     known[kind] = new Map([...VERBS[kind], ...own].map((v) => [v.toLowerCase(), v]));
+    ownList[kind] = [...own];
 }
+/** Where a verb of your own comes in your list (-1: not one of yours). @param {string} verb @param {VerbKind} [kind] */
+export const ownVerbIndex = (verb, kind = 'quest') => ownList[kind].indexOf(verb);
 setOwnVerbs('quest', []);
 setOwnVerbs('buff', []);
 

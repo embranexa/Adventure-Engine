@@ -465,9 +465,40 @@ function tidy(shown, links, previous, bandOf = new Map()) {
                 }
             }
         }
+        // open groups' floors never overlap one another (or anything else): a floor is one block
+        // (its members move together), and whatever overlaps it, a floor or a node, goes down past it
+        const bandIds = [...new Set(ids.map((id) => node(id).band).filter(Boolean))];
+        if (bandIds.length) {
+            const membersOf = new Map(bandIds.map((b) => [b, ids.filter((id) => node(id).band === b)]));
+            for (let pass = 0; pass < 400; pass++) { // one fix a pass
+                const rects = bandIds.map((b) => {
+                    const ms = /** @type {string[]} */ (membersOf.get(b));
+                    return { b, lo: Math.min(...ms.map((id) => node(id).slot)) - ARENA_PAD, hi: Math.max(...ms.map((id) => node(id).slot)) + ARENA_PAD,
+                        l0: Math.min(...ms.map((id) => node(id).layer)), l1: Math.max(...ms.map((id) => node(id).layer)) };
+                });
+                let moved = false;
+                for (let l = 0; l < order.length && !moved; l++) {
+                    /** @type {{ lo: number, hi: number, band: string | null, id: string | null }[]} */
+                    const items = rects.filter((r) => r.l0 <= l && l <= r.l1).map((r) => ({ lo: r.lo, hi: r.hi, band: r.b, id: null }));
+                    for (const id of order[l] ?? []) if (!node(id).band) items.push({ lo: node(id).slot, hi: node(id).slot, band: null, id });
+                    items.sort((x, y) => x.lo - y.lo || x.hi - y.hi);
+                    for (let i = 1; i < items.length && !moved; i++) {
+                        const p = items[i - 1], q = items[i];
+                        const need = p.id && q.id ? gap(p.id, q.id) : GAP / 2;
+                        const short = p.hi + need - q.lo;
+                        if (short <= 1e-6) continue;
+                        if (q.band) for (const id of /** @type {string[]} */ (membersOf.get(q.band))) node(id).slot += short;
+                        else node(/** @type {string} */ (q.id)).slot += short;
+                        moved = true; // floors changed: measure again
+                    }
+                }
+                if (!moved) break;
+            }
+            for (const layer of order) layer.sort((x, y) => node(x).slot - node(y).slot);
+        }
         for (const layer of order) layer.forEach((id, row) => { if (node(id).real) get(id).row = layer.filter((x, i) => i < row && node(x).real).length; });
-        const slots = ids.map((id) => node(id).slot);
-        placed.push({ ids, lo: Math.min(...slots), hi: Math.max(...slots), anchored, shift: 0 });
+        const pad = (/** @type {string} */ id) => (node(id).band ? ARENA_PAD : 0); // a chain reaches as far as its floors
+        placed.push({ ids, lo: Math.min(...ids.map((id) => node(id).slot - pad(id))), hi: Math.max(...ids.map((id) => node(id).slot + pad(id))), anchored, shift: 0 });
     }
 
     // 6. chains: the laid-out ones keep their places unless they now overlap; new ones go below
